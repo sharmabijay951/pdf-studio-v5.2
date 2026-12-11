@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>PDF Studio Pro — Offline PDF Workbench</title>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>PDF Studio Pro — Offline PDF App</title>
   <meta name="theme-color" content="#4f46e5" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icons/icon.svg" />
@@ -17,13 +18,15 @@
     ⚠ Aapne <code>index.html</code> ko direct double-click (<code>file://</code>) se khola hai. Terminal me <code>python3 start-server.py</code> chalayein aur <code>http://localhost:8090</code> kholein.
   </div>
 
-  <!-- Master hidden file input (triggered from Header, Empty Hero, or Mobile Bottom Dock) -->
+  <!-- Master hidden file input -->
   <input id="file" type="file" accept=".pdf,application/pdf,image/*" multiple hidden />
 
-  <!-- Clean Single-Row Top Header -->
-  <header class="topbar">
+  <!-- Native App Top Header -->
+  <header class="topbar" id="mainTopbar">
     <div class="brand">
-      <span class="logo-box">📄</span>
+      <span class="logo-box" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/><line x1="9" y1="11" x2="12" y2="11"/></svg>
+      </span>
       <div class="brand-text">
         <b>PDF Studio</b>
         <span id="count" class="count-sub">0 pages</span>
@@ -31,27 +34,44 @@
     </div>
 
     <div class="header-right">
+      <span id="offlinePill" class="offline-pill hidden">Offline</span>
       <span id="memInfo" class="muted-pill desk-only">0.0 MB RAM</span>
       <span id="workerBadge" class="muted-pill desk-only" title="Background Web Worker status">Worker: Init</span>
-      <button id="openToolsBtn" class="btn tools-trigger" title="Split, Compress, Password, ZIP, Layout & Metadata">
-        ⚙ Tools<span id="toolsActiveDot" class="active-dot hidden"></span>
+      <button id="openToolsBtn" class="btn tools-trigger desk-only" title="Split, Compress, Password, ZIP, Layout & Metadata">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Tools</span>
+        <span id="toolsActiveDot" class="active-dot hidden"></span>
       </button>
-      <button id="theme" class="icon-only" title="Toggle Dark/Light Theme">🌓</button>
+      <button id="theme" class="icon-circle" title="Toggle Dark/Light Theme" aria-label="Toggle theme">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
     </div>
   </header>
 
-  <!-- Single Compact Action Strip (Horizontally scrollable 1-row ribbon on Mobile, clean toolbar on Desktop) -->
-  <nav class="quick-bar" aria-label="Quick actions">
+  <!-- Native Android Contextual Selection Action Bar (Auto-replaces topbar on mobile when pages selected) -->
+  <div id="selectionBar" class="selection-bar hidden" aria-label="Selected pages actions">
+    <button type="button" id="selBarClose" class="icon-circle ghost-light" title="Clear selection" aria-label="Clear selection">✕</button>
+    <b id="selBarCount">0 selected</b>
+    <div class="sel-bar-actions">
+      <button type="button" id="selBarAll" class="sel-pill">All</button>
+      <button type="button" id="selBarCombine" class="sel-pill">🧩 1 A4</button>
+      <button type="button" id="selBarRot" class="sel-pill" title="Rotate selected">↻</button>
+      <button type="button" id="selBarDel" class="sel-pill danger" title="Delete selected">🗑</button>
+    </div>
+  </div>
+
+  <!-- Compact Quick-Action Ribbon (Hidden when workspace empty on mobile; sleek action pills when pages loaded) -->
+  <nav class="quick-bar" id="quickBar" aria-label="Quick actions">
     <label for="file" class="btn pri desk-only">＋ Add PDF / Images</label>
-    <button id="combineOnOneBtn" class="chip" title="Selected pages ko 1 Blank A4 par upar Pure Vector me attach karein">🧩 Combine 1 A4</button>
+    <button id="combineOnOneBtn" class="chip" title="Selected pages ko 1 Blank A4 par Pure Vector me attach karein">🧩 Combine 1 A4</button>
     <button id="blank" class="chip" title="Insert Blank A4 Page">□ Blank A4</button>
     <button id="addTextPageBtn" class="chip" title="Create a page from Text / Notes">📝 Text→Page</button>
     <button id="ocrSelectedBtn" class="chip" title="Extract text from selected/first page using lazy OCR">🔍 OCR</button>
-    <span class="bar-sep"></span>
+    <span class="bar-sep desk-only"></span>
     <button id="selAll" class="chip">☑ Select All</button>
-    <button id="selNone" class="chip">Clear</button>
-    <button id="rotSel" class="chip">↻ Rotate</button>
-    <button id="delSel" class="chip danger-outline">🗑 Delete</button>
+    <button id="selNone" class="chip desk-only">Clear</button>
+    <button id="rotSel" class="chip desk-only">↻ Rotate</button>
+    <button id="delSel" class="chip danger-outline desk-only">🗑 Delete</button>
     <button id="clearAll" class="chip danger-outline">Reset</button>
 
     <div class="desk-export-grp desk-only">
@@ -61,65 +81,118 @@
     </div>
   </nav>
 
-  <!-- Compact Status & Progress Strip -->
-  <div class="status-wrap">
-    <p id="status" role="status">Ready — offline &amp; private on your device.</p>
+  <!-- Main Workspace Grid (Native App Home Dashboard when empty, Clean Page Gallery when loaded) -->
+  <main id="grid" class="grid"></main>
+
+  <!-- Native Floating Snackbar / Toast + Progress Bar (Replaces clunky web status bar!) -->
+  <div id="toastWrap" class="toast-wrap" aria-live="polite">
+    <p id="status" role="status">Ready — offline &amp; private.</p>
     <div id="progressTrack" class="progress-track hidden">
       <div id="progressFill" class="progress-fill"></div>
     </div>
   </div>
 
-  <!-- Main Workspace Grid (Hero Dropzone when empty) -->
-  <main id="grid" class="grid">
-    <div class="hint">
-      <div class="hero-icon">📄</div>
-      <h2>PDF ya Images add karein</h2>
-      <p class="subhint">Merge, Split, Pure-Vector 4-in-1 A4, Edit Text, Crop, Compress, Password &amp; OCR — 100% aapke device me.</p>
-      <div class="hero-actions">
-        <label for="file" class="btn pri hero-btn">＋ Add PDF / Images</label>
-      </div>
-    </div>
-  </main>
-
-  <!-- Native Mobile Sticky Bottom Dock (Only visible on mobile screens <= 768px) -->
-  <footer class="mobile-dock" aria-label="Primary mobile actions">
+  <!-- Clean 4-Tab Native Android Bottom Navigation Bar (Mobile only) -->
+  <footer class="mobile-dock" aria-label="Primary mobile navigation">
     <label for="file" class="dock-btn dock-add">
-      <span class="dock-ico">＋</span>
+      <span class="dock-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </span>
       <span>Add</span>
     </label>
+    <button type="button" id="dockCombineBtn" class="dock-btn">
+      <span class="dock-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+      </span>
+      <span>1 A4 Fit</span>
+    </button>
     <button type="button" id="dockToolsBtn" class="dock-btn">
-      <span class="dock-ico">⚙</span>
+      <span class="dock-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+      </span>
       <span>Tools</span>
       <span id="dockToolsDot" class="active-dot hidden"></span>
     </button>
     <button type="button" id="dockExportBtn" class="dock-btn dock-export">
-      <span class="dock-ico">⬇</span>
-      <span>Export PDF</span>
-    </button>
-    <button type="button" id="dockShareBtn" class="dock-btn" title="Share PDF">
-      <span class="dock-ico">📤</span>
-      <span>Share</span>
-    </button>
-    <button type="button" id="dockPrintBtn" class="dock-btn" title="Print PDF">
-      <span class="dock-ico">🖨</span>
-      <span>Print</span>
+      <span class="dock-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      </span>
+      <span>Export</span>
     </button>
   </footer>
 
-  <!-- Slide-Up Bottom Sheet (Mobile) / Clean Side Drawer (Desktop) for Split, Compress, Security, ZIP, Layout, Metadata -->
+  <!-- Native Mobile Export & Share Bottom Sheet (Zero confusion: Save / WhatsApp Share / Print!) -->
+  <div id="exportModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Export and Share PDF">
+    <div class="sheet-panel sheet-compact">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <b>Export &amp; Share PDF</b>
+          <div class="sheet-sub" id="exportSheetSub">Ready to save</div>
+        </div>
+        <button type="button" id="closeExportBtn" class="btn">Close</button>
+      </div>
+      <div class="page-menu-list">
+        <button type="button" id="sheetDownloadBtn" class="menu-row success-row">
+          <span>⬇</span>
+          <div><b>Download PDF to Phone</b><small>Downloads folder me crisp vector PDF save karein</small></div>
+        </button>
+        <button type="button" id="sheetShareBtn" class="menu-row pri-row">
+          <span>📤</span>
+          <div><b>Share PDF (WhatsApp / Drive)</b><small>Direct kisi ko bhejein ya Drive me save karein</small></div>
+        </button>
+        <button type="button" id="sheetPrintBtn" class="menu-row">
+          <span>🖨</span>
+          <div><b>Print PDF</b><small>Seedha printer preview kholein</small></div>
+        </button>
+        <button type="button" id="sheetToolsShortcut" class="menu-row">
+          <span>⚙</span>
+          <div><b>Compress / Password / Watermark</b><small>Export se pehle settings badlein</small></div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Native Mobile Page Options Bottom Sheet (Opens from card ⋮ button) -->
+  <div id="pageMenuModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Page options">
+    <div class="sheet-panel sheet-compact">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <b id="pageMenuTitle">Page 1 Options</b>
+          <div class="sheet-sub">Kisi bhi action par tap karein</div>
+        </div>
+        <button type="button" id="closePageMenuBtn" class="btn">Close</button>
+      </div>
+      <div class="page-menu-list">
+        <button type="button" class="menu-row pri-row" data-pact="edit"><span>✏</span><div><b>Edit in PixelLab Studio</b><small>Text, Crop, Label, Layers, Sign, Grid</small></div></button>
+        <div class="menu-row-pair">
+          <button type="button" class="menu-row" data-pact="l"><span>◀</span><b>Move Left</b></button>
+          <button type="button" class="menu-row" data-pact="r"><span>▶</span><b>Move Right</b></button>
+        </div>
+        <button type="button" class="menu-row" data-pact="jump"><span>🔢</span><div><b>Move to Page Number...</b><small>Kisi bhi position par shift karein</small></div></button>
+        <button type="button" class="menu-row" data-pact="rot"><span>↻</span><div><b>Rotate 90°</b><small>Page sidha ya aada karein</small></div></button>
+        <button type="button" class="menu-row" data-pact="dup"><span>⧉</span><div><b>Duplicate Page</b><small>Is page ki copy banayein</small></div></button>
+        <button type="button" class="menu-row" data-pact="ocr"><span>🔍</span><div><b>Extract Text (OCR)</b><small>Photo/scan se text nikalein</small></div></button>
+        <button type="button" class="menu-row" data-pact="png"><span>🖼</span><div><b>Save as PNG Image</b><small>High-quality photo download karein</small></div></button>
+        <button type="button" class="menu-row danger-row" data-pact="del"><span>🗑</span><div><b>Delete Page</b><small>Is page ko hatayein</small></div></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slide-Up Tools Sheet (Mobile) / Side Drawer (Desktop) -->
   <div id="toolsModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Tools and Export Settings">
     <div class="sheet-panel">
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <div>
-          <b>⚙ Tools &amp; Export Settings</b>
+          <b>⚙ Tools &amp; Settings</b>
           <div class="sheet-sub" id="sheetStats">Everything runs locally · 0.0 MB RAM</div>
         </div>
-        <button type="button" id="closeToolsBtn" class="btn">Done</button>
+        <button type="button" id="closeToolsBtn" class="btn pri">Done</button>
       </div>
 
       <div class="sheet-body">
-        <!-- Section 1: Split & Range -->
         <section class="tool-card">
           <div class="tool-card-title">✂ Split / Extract by Range</div>
           <div class="field-row">
@@ -132,12 +205,11 @@
           </div>
         </section>
 
-        <!-- Section 2: Compress, Watermark, Page Numbers, Flatten -->
         <section class="tool-card">
           <div class="tool-card-title">🗜 Compress, Watermark &amp; Flatten</div>
           <label class="chk-row">
             <input id="compressToggle" type="checkbox" />
-            <span>Compress PDF (smaller file size)</span>
+            <span>Compress PDF (chhoti file size)</span>
           </label>
           <div class="field-row">
             <select id="compressPreset">
@@ -161,7 +233,6 @@
           </div>
         </section>
 
-        <!-- Section 3: Password Protect / Unlock -->
         <section class="tool-card">
           <div class="tool-card-title">🔒 Password Protect / Unlock</div>
           <div class="field-col">
@@ -178,10 +249,9 @@
               <span>Allow Copy</span>
             </label>
           </div>
-          <p class="mini-note">Locked PDF unlock karne ke liye bas upload karein aur yahan khali chhod kar Export kar dein.</p>
+          <p class="mini-note">Locked PDF unlock karne ke liye bas add karein aur yahan khali chhod kar Export kar dein.</p>
         </section>
 
-        <!-- Section 4: PDF to Images ZIP -->
         <section class="tool-card">
           <div class="tool-card-title">🖼 PDF → Images (.zip)</div>
           <div class="field-row">
@@ -198,7 +268,6 @@
           <button id="exportImg" type="button" class="btn pri full-w">⬇ Export Images (.zip)</button>
         </section>
 
-        <!-- Section 5: Image to PDF Layout -->
         <section class="tool-card">
           <div class="tool-card-title">📐 Image → PDF Layout</div>
           <div class="field-row">
@@ -218,7 +287,6 @@
           </div>
         </section>
 
-        <!-- Section 6: Metadata -->
         <section class="tool-card">
           <div class="tool-card-title">🏷 PDF Metadata</div>
           <div class="field-col">
@@ -235,70 +303,277 @@
     </div>
   </div>
 
-  <!-- Pro Interactive Object-Based Vector Editor Modal -->
-  <div id="editorModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-box">
-      <div class="editor-bar">
-        <div class="tool-grp">
-          <button class="tool-btn active" data-tool="select" title="Click any item to move, resize, edit or delete">👆 Select</button>
-          <button class="tool-btn" data-tool="smartText" title="Click existing PDF text to edit it directly">✨ Edit Text</button>
-          <button class="tool-btn" data-tool="text" title="Add new crisp Vector Text">T Text</button>
-          <button class="tool-btn" data-tool="whiteout" title="Cover area with patch box">▭ Whiteout</button>
-          <button class="tool-btn" data-tool="eyedropper" title="Pick exact page background color">💧 Pick</button>
-          <button class="tool-btn" data-tool="highlight" title="Translucent Highlighter">🖍 Highlight</button>
-          <button class="tool-btn" data-tool="rect" title="Draw Box / Border">▢ Box</button>
-          <button class="tool-btn" data-tool="draw" title="Vector Freehand Draw / Sign">✏ Draw</button>
-          <button class="tool-btn" data-tool="pdfEmbed" title="Attach another PDF page directly as Pure Vector (zero blur)">📄 +PDF</button>
-          <button class="tool-btn" data-tool="stamp" title="Insert Image / Logo / Seal">🖼 Stamp</button>
-          <button class="tool-btn" data-tool="crop" title="Drag to Crop Page">✂ Crop</button>
-          <input id="stampFile" type="file" accept="image/*" hidden />
-          <input id="embedPdfFile" type="file" accept=".pdf,application/pdf" multiple hidden />
+  <!-- ====================================================================== -->
+  <!-- PixelLab-Inspired Native Studio Vector Editor (Layers + Pinch + Trays) -->
+  <!-- ====================================================================== -->
+  <div id="editorModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Studio Vector Editor">
+    <div class="modal-box studio-shell">
+      <input id="stampFile" type="file" accept="image/*" hidden />
+      <input id="embedPdfFile" type="file" accept=".pdf,application/pdf" multiple hidden />
+
+      <!-- 1. Slim PixelLab Top Studio Bar (Back, Undo, Grid, Snap, Layers, Save) -->
+      <div class="studio-top">
+        <div class="studio-top-left">
+          <button id="closeEditorBtn" class="st-icon-btn" title="Close Editor (Esc)" aria-label="Back">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          </button>
+          <button id="undoBtn" class="st-icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+          </button>
+          <button id="gridToggleBtn" class="st-icon-btn active" title="Show/Hide Non-Printing Grid" aria-label="Toggle Grid">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+          </button>
+          <button id="snapToggleBtn" class="st-icon-btn active" title="Snap to Grid" aria-label="Toggle Snap">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/></svg>
+          </button>
         </div>
-        <div class="tool-grp">
-          <label class="mini">Ink <input id="inkColor" type="color" value="#111827" /></label>
-          <label class="mini">Patch <input id="patchColor" type="color" value="#ffffff" /></label>
-          <label class="mini">Size <input id="toolSize" type="range" min="2" max="20" value="6" /></label>
-          <input id="textInput" type="text" placeholder="Text likhein / edit karein" />
-        </div>
-        <div class="tool-grp">
-          <button id="zoomOutBtn" title="Zoom Out">−</button>
-          <span id="zoomLabel" class="muted-pill">100%</span>
-          <button id="zoomInBtn" title="Zoom In">＋</button>
-          <button id="zoomFitBtn" title="Fit page to screen width">Fit</button>
-          <button id="gridToggleBtn" class="tool-btn active" title="Show/Hide non-printing layout grid">⊞ Grid</button>
-          <select id="gridDensity" class="mini-sel" title="Grid spacing">
-            <option value="20" selected>5%</option>
-            <option value="10">10%</option>
-            <option value="40">Fine</option>
-            <option value="a4cm">A4 1cm</option>
-          </select>
-          <button id="snapToggleBtn" class="tool-btn active" title="Snap objects to grid">🧲 Snap</button>
-          <button id="ratioToggleBtn" class="tool-btn active" title="Free Stretch or Lock Ratio">🔓 Free Fit</button>
-          <select id="fitSlotSel" class="mini-sel hidden" title="1-click fit into A4 slot">
-            <option value="">⊞ Fit Slot</option>
-            <option value="q1">↖ 1/4 Top-Left</option>
-            <option value="q2">↗ 1/4 Top-Right</option>
-            <option value="q3">↙ 1/4 Bot-Left</option>
-            <option value="q4">↘ 1/4 Bot-Right</option>
-            <option value="top">⬆ Top Half</option>
-            <option value="bot">⬇ Bot Half</option>
-            <option value="full">⬜ Full A4</option>
-          </select>
-          <button id="deleteObjBtn" class="danger-outline hidden" title="Delete selected object (Del)">🗑 Del</button>
-          <button id="saveSignBtn" title="Save drawn strokes as signature">💾 Save Sign</button>
-          <button id="useSignBtn" title="Place saved signature">✍ Sign</button>
-          <button id="resetCropBtn" class="hidden">Reset Crop</button>
-          <button id="undoBtn">↩ Undo</button>
-          <button id="clearEditsBtn" class="danger-outline">Clear</button>
-          <button id="saveEditorBtn" class="btn success">✔ Save</button>
-          <button id="closeEditorBtn">✕</button>
+
+        <div class="studio-top-right">
+          <button id="resetCropBtn" class="st-pill-btn hidden">Reset Crop</button>
+          <button id="layersToggleBtn" class="st-icon-btn layers-btn" title="PixelLab Layers Panel" aria-label="Layers">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            <span id="layersCountBadge" class="layers-badge hidden">0</span>
+          </button>
+          <button id="saveEditorBtn" class="btn success st-save-btn">✔ Save</button>
         </div>
       </div>
-      <div class="editor-tip" id="editorTip">Select mode me kisi bhi object ko move/resize karein. Purana PDF text badalne ke liye "✨ Edit Text" dabaein.</div>
-      <div class="stage-wrap" id="stageWrap">
-        <div class="stage" id="editorStage">
-          <canvas id="bgCanvas"></canvas>
-          <canvas id="overlayCanvas"></canvas>
+
+      <!-- 2. Huge Dark PixelLab Canvas Area (Supports 2-finger Pinch-to-Zoom!) -->
+      <div class="studio-canvas-area">
+        <div class="editor-tip" id="editorTip">Select mode me kisi bhi item ko move/resize karein.</div>
+
+        <div class="stage-wrap" id="stageWrap">
+          <div class="stage" id="editorStage">
+            <canvas id="bgCanvas"></canvas>
+            <canvas id="overlayCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- PixelLab Slide-Over Layers Drawer -->
+        <aside id="layersDrawer" class="layers-drawer hidden" aria-label="Canvas layers">
+          <div class="layers-head">
+            <b>📚 Layers</b>
+            <button type="button" id="closeLayersBtn" class="st-mini-close">✕</button>
+          </div>
+          <div id="layersList" class="layers-list"></div>
+        </aside>
+
+        <!-- Floating Compact Zoom Pill -->
+        <div class="zoom-float" aria-label="Zoom controls">
+          <button id="zoomOutBtn" title="Zoom Out">−</button>
+          <span id="zoomLabel">100%</span>
+          <button id="zoomInBtn" title="Zoom In">＋</button>
+          <button id="zoomFitBtn" title="Fit to screen">Fit</button>
+        </div>
+      </div>
+
+      <!-- 3. PixelLab Bottom Studio Panel -->
+      <div class="studio-bottom">
+
+        <!-- 3A. Clean Slide-Up Sub-Tray (Position+Slots / Style+Colors / Grid — ONLY 1 open at a time!) -->
+        <div id="studioTray" class="studio-tray hidden">
+          <!-- Sub-Tray: PixelLab Position + Relative Center + 1-Tap A4 Fit Slots -->
+          <div id="trayPosition" class="tray-pane hidden">
+            <div class="tray-head">
+              <b>✥ Position &amp; A4 Fit Slot</b>
+              <button type="button" class="tray-close" data-close-tray>Done</button>
+            </div>
+            <div class="slot-pills">
+              <button type="button" class="slot-pill" data-slot="q1">↖ 1/4 TL</button>
+              <button type="button" class="slot-pill" data-slot="q2">↗ 1/4 TR</button>
+              <button type="button" class="slot-pill" data-slot="q3">↙ 1/4 BL</button>
+              <button type="button" class="slot-pill" data-slot="q4">↘ 1/4 BR</button>
+              <button type="button" class="slot-pill" data-slot="top">⬆ Top</button>
+              <button type="button" class="slot-pill" data-slot="bot">⬇ Bot</button>
+              <button type="button" class="slot-pill" data-slot="full">⬜ Full</button>
+            </div>
+            <div class="pos-controls-row">
+              <div class="nudge-pad" title="Step-by-step position">
+                <button type="button" class="nudge-btn" data-nudge="left" aria-label="Move Left">◀</button>
+                <button type="button" class="nudge-btn" data-nudge="up" aria-label="Move Up">▲</button>
+                <button type="button" class="nudge-btn" data-nudge="down" aria-label="Move Down">▼</button>
+                <button type="button" class="nudge-btn" data-nudge="right" aria-label="Move Right">▶</button>
+              </div>
+              <button type="button" id="nudgeStepBtn" class="st-chip">Step: 1%</button>
+              <button type="button" class="st-chip" data-center="h" title="Center Horizontally">↔ Center</button>
+              <button type="button" class="st-chip" data-center="v" title="Center Vertically">↕ Middle</button>
+            </div>
+          </div>
+
+          <!-- Sub-Tray: PixelLab Color Swatches + Size Slider -->
+          <div id="trayStyle" class="tray-pane hidden">
+            <div class="tray-head">
+              <b>🎨 Color &amp; Size</b>
+              <button type="button" class="tray-close" data-close-tray>Done</button>
+            </div>
+            <div class="swatch-row" id="inkSwatches">
+              <span class="swatch-lbl">Ink</span>
+              <button type="button" class="swatch" data-ink="#111827" style="background:#111827" aria-label="Black"></button>
+              <button type="button" class="swatch" data-ink="#1d4ed8" style="background:#1d4ed8" aria-label="Blue"></button>
+              <button type="button" class="swatch" data-ink="#dc2626" style="background:#dc2626" aria-label="Red"></button>
+              <button type="button" class="swatch" data-ink="#15803d" style="background:#15803d" aria-label="Green"></button>
+              <button type="button" class="swatch" data-ink="#7c3aed" style="background:#7c3aed" aria-label="Purple"></button>
+              <button type="button" class="swatch" data-ink="#ea580c" style="background:#ea580c" aria-label="Orange"></button>
+              <button type="button" class="swatch" data-ink="#fde047" style="background:#fde047" aria-label="Yellow"></button>
+              <button type="button" class="swatch" data-ink="#ffffff" style="background:#ffffff" aria-label="White"></button>
+              <label class="swatch-picker" title="Custom Ink Color">
+                <input id="inkColor" type="color" value="#111827" />
+              </label>
+            </div>
+            <div class="style-bottom-row">
+              <label class="st-color-pill">Patch BG <input id="patchColor" type="color" value="#ffffff" /></label>
+              <label class="st-range-pill">
+                <span>Size</span>
+                <input id="toolSize" type="range" min="2" max="20" value="6" />
+                <b id="sizeValLbl">6</b>
+              </label>
+            </div>
+          </div>
+
+          <!-- Sub-Tray: Grid Spacing -->
+          <div id="trayGrid" class="tray-pane hidden">
+            <div class="tray-head">
+              <b>⊞ Guide Grid Settings (Non-Printing)</b>
+              <button type="button" class="tray-close" data-close-tray>Done</button>
+            </div>
+            <div class="pos-controls-row">
+              <span class="st-label">Spacing:</span>
+              <select id="gridDensity" class="st-select" title="Grid spacing">
+                <option value="20" selected>5% Standard</option>
+                <option value="10">10% Wide</option>
+                <option value="40">2.5% Fine</option>
+                <option value="a4cm">A4 1 cm</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3B. Contextual Action Strip (Appears cleanly ONLY when an object is selected!) -->
+        <div id="selActionStrip" class="sel-action-strip hidden">
+          <button type="button" id="selEditTextBtn" class="st-chip pri-chip hidden">✎ Edit Text</button>
+          <button type="button" id="selPosTrayBtn" class="st-chip">✥ Position / Fit</button>
+          <button type="button" id="selStyleTrayBtn" class="st-chip">🎨 Style</button>
+          <button type="button" id="selDupObjBtn" class="st-chip">⧉ Copy</button>
+          <button type="button" id="ratioToggleBtn" class="st-chip active" title="Free Stretch or Lock Ratio">🔓 Free</button>
+          <button type="button" id="deleteObjBtn" class="st-chip danger-chip" title="Delete selected object">🗑 Del</button>
+        </div>
+
+        <!-- 3C. PixelLab Horizontal Tool Tile Ribbon -->
+        <div class="tool-ribbon" id="toolRibbon">
+          <!-- Tab: Arrange -->
+          <button class="tool-btn st-tile active" data-cat="select" data-tool="select">
+            <span class="st-tile-ico">👆</span><span>Select</span>
+          </button>
+          <button class="tool-btn st-tile" data-cat="select" data-tool="crop">
+            <span class="st-tile-ico">✂</span><span>Crop</span>
+          </button>
+          <button type="button" id="tileRatioBtn" class="st-tile" data-cat="select">
+            <span class="st-tile-ico">🔓</span><span>Free Fit</span>
+          </button>
+          <button type="button" id="tileLayersBtn" class="st-tile" data-cat="select">
+            <span class="st-tile-ico">📚</span><span>Layers</span>
+          </button>
+          <button type="button" id="clearEditsBtn" class="st-tile danger-tile" data-cat="select">
+            <span class="st-tile-ico">🧹</span><span>Clear All</span>
+          </button>
+
+          <!-- Tab: Text (A) -->
+          <button type="button" id="tileAddTextBtn" class="st-tile" data-cat="text">
+            <span class="st-tile-ico">T+</span><span>Add Text</span>
+          </button>
+          <button class="tool-btn st-tile" data-cat="text" data-tool="smartText">
+            <span class="st-tile-ico">✨</span><span>Edit PDF</span>
+          </button>
+          <button type="button" class="st-tile" data-cat="text" data-open-tray="style">
+            <span class="st-tile-ico">🎨</span><span>Color/Size</span>
+          </button>
+
+          <!-- Tab: Insert (+) -->
+          <button class="tool-btn st-tile" data-cat="add" data-tool="pdfEmbed">
+            <span class="st-tile-ico">📄</span><span>+ PDF</span>
+          </button>
+          <button class="tool-btn st-tile" data-cat="add" data-tool="stamp">
+            <span class="st-tile-ico">🖼</span><span>+ Photo</span>
+          </button>
+          <button type="button" id="useSignBtn" class="st-tile" data-cat="add">
+            <span class="st-tile-ico">✍</span><span>Use Sign</span>
+          </button>
+          <button type="button" id="saveSignBtn" class="st-tile" data-cat="add">
+            <span class="st-tile-ico">💾</span><span>Save Sign</span>
+          </button>
+
+          <!-- Tab: Draw / Cover -->
+          <button class="tool-btn st-tile" data-cat="draw" data-tool="draw">
+            <span class="st-tile-ico">✏</span><span>Draw</span>
+          </button>
+          <button class="tool-btn st-tile" data-cat="draw" data-tool="whiteout">
+            <span class="st-tile-ico">▭</span><span>Whiteout</span>
+          </button>
+          <button class="tool-btn st-tile" data-cat="draw" data-tool="eyedropper">
+            <span class="st-tile-ico">💧</span><span>Pick BG</span>
+          </button>
+          <button class="tool-btn st-tile" data-cat="draw" data-tool="highlight">
+            <span class="st-tile-ico">🖍</span><span>Highlight</span>
+          </button>
+          <button class="tool-btn st-tile" data-cat="draw" data-tool="rect">
+            <span class="st-tile-ico">▢</span><span>Box</span>
+          </button>
+          <button type="button" class="st-tile" data-cat="draw" data-open-tray="style">
+            <span class="st-tile-ico">🎨</span><span>Color/Size</span>
+          </button>
+
+          <!-- Tab: Grid / View -->
+          <button type="button" id="tileGridBtn" class="st-tile" data-cat="grid">
+            <span class="st-tile-ico">⊞</span><span>Grid</span>
+          </button>
+          <button type="button" id="tileSnapBtn" class="st-tile" data-cat="grid">
+            <span class="st-tile-ico">🧲</span><span>Snap</span>
+          </button>
+          <button type="button" class="st-tile" data-cat="grid" data-open-tray="grid">
+            <span class="st-tile-ico">📏</span><span>Spacing</span>
+          </button>
+          <button type="button" id="tileFitBtn" class="st-tile" data-cat="grid">
+            <span class="st-tile-ico">⛶</span><span>Fit Screen</span>
+          </button>
+        </div>
+
+        <!-- 3D. PixelLab Iconic 5-Tab Bottom Category Bar -->
+        <div class="studio-cats" role="tablist" aria-label="Editor categories">
+          <button type="button" class="cat-tab active" data-cat="select" role="tab">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 9-7 1.5L9 20z"/></svg>
+            <span>Arrange</span>
+          </button>
+          <button type="button" class="cat-tab" data-cat="text" role="tab">
+            <span class="cat-letter">A</span>
+            <span>Text</span>
+          </button>
+          <button type="button" class="cat-tab" data-cat="add" role="tab">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+            <span>Insert</span>
+          </button>
+          <button type="button" class="cat-tab" data-cat="draw" role="tab">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>
+            <span>Draw</span>
+          </button>
+          <button type="button" class="cat-tab" data-cat="grid" role="tab">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Grid</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- PixelLab Clean Text Entry Popup (Prevents mobile keyboard from squishing the canvas!) -->
+      <div id="editorTextModal" class="sub-modal hidden" role="dialog" aria-modal="true" aria-label="Edit text">
+        <div class="sub-modal-box">
+          <div class="sub-modal-head">
+            <b id="editorTextTitle">✎ Text Likhein</b>
+            <button type="button" id="cancelEditorTextBtn" class="st-mini-close">✕</button>
+          </div>
+          <textarea id="textInput" rows="3" placeholder="English ya Hindi me apna text likhein..."></textarea>
+          <div class="sub-modal-foot">
+            <button type="button" id="cancelEditorTextBtn2" class="st-chip">Cancel</button>
+            <button type="button" id="confirmEditorTextBtn" class="btn success">✔ OK</button>
+          </div>
         </div>
       </div>
     </div>

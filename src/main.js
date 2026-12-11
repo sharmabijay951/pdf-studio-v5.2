@@ -17,7 +17,22 @@ import {
 } from './ops.js';
 
 const $ = (s) => document.querySelector(s);
-const say = (t) => { $('#status').textContent = t || ''; };
+const toastWrap = $('#toastWrap');
+let toastTimer = null;
+const say = (t, persist = false) => {
+  const el = $('#status');
+  if (el) el.textContent = t || '';
+  if (!toastWrap) return;
+  toastWrap.classList.toggle('toast-fade', !t);
+  clearTimeout(toastTimer);
+  if (t && !persist) {
+    toastTimer = setTimeout(() => {
+      if (progressTrack.classList.contains('hidden')) {
+        toastWrap.classList.add('toast-fade');
+      }
+    }, 3400);
+  }
+};
 const sel = () => state.pages.filter((p) => p.sel);
 const refresh = () => { gc(); renderGrid(); };
 
@@ -33,7 +48,7 @@ function setProgress(done, total, label = 'Processing') {
   progressTrack.classList.remove('hidden');
   const pct = Math.min(100, Math.round((done / total) * 100));
   progressFill.style.width = pct + '%';
-  say(`${label}: ${done} / ${total} (${pct}%)...`);
+  say(`${label}: ${done} / ${total} (${pct}%)...`, true);
 }
 
 if (location.protocol === 'file:') {
@@ -409,25 +424,31 @@ $('#exportImg').onclick = () => run(async () => {
 
 // ---- Grid Interactions & Safe Drag-and-Drop ----
 const grid = $('#grid');
-grid.addEventListener('click', (e) => {
-  const card = e.target.closest('.card');
-  if (!card) return;
-  const i = Number(card.dataset.i);
+let activeMenuPageIndex = -1;
+const pageMenuModal = $('#pageMenuModal');
+const pageMenuTitle = $('#pageMenuTitle');
+
+function openPageMenu(idx) {
+  if (idx < 0 || idx >= state.pages.length) return;
+  activeMenuPageIndex = idx;
+  if (pageMenuTitle) pageMenuTitle.textContent = `Page ${idx + 1} of ${state.pages.length}`;
+  pageMenuModal?.classList.remove('hidden');
+}
+function closePageMenu() {
+  activeMenuPageIndex = -1;
+  pageMenuModal?.classList.add('hidden');
+}
+$('#closePageMenuBtn')?.addEventListener('click', closePageMenu);
+pageMenuModal?.addEventListener('click', (e) => {
+  if (e.target === pageMenuModal) closePageMenu();
+});
+
+function runPageAction(i, act) {
   const p = state.pages[i];
   if (!p) return;
-
-  if (e.target.matches('input[type="checkbox"]')) {
-    p.sel = e.target.checked;
-    card.classList.toggle('sel', p.sel);
-    updateCount();
-    return;
-  }
-
-  const btn = e.target.closest('[data-act]');
-  if (!btn) return;
-  const act = btn.dataset.act;
-
-  if (act === 'l' && i > 0) {
+  if (act === 'menu') {
+    openPageMenu(i);
+  } else if (act === 'l' && i > 0) {
     [state.pages[i - 1], state.pages[i]] = [state.pages[i], state.pages[i - 1]];
     refresh();
   } else if (act === 'r' && i < state.pages.length - 1) {
@@ -468,11 +489,49 @@ grid.addEventListener('click', (e) => {
     ocr.open([p]);
   } else if (act === 'png') {
     run(async () => {
-      say(`Page ${i + 1} PNG export ho raha hai...`);
+      say(`Page ${i + 1} PNG export ho raha hai...`, true);
       await exportSinglePng(p, i + 1);
       say(`✔ page-${i + 1}.png download ho gaya.`);
     });
   }
+}
+
+pageMenuModal?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-pact]');
+  if (!btn) return;
+  const idx = activeMenuPageIndex;
+  const act = btn.dataset.pact;
+  closePageMenu();
+  if (idx >= 0) runPageAction(idx, act);
+});
+
+grid.addEventListener('click', (e) => {
+  const homeBtn = e.target.closest('[data-home]');
+  if (homeBtn) {
+    const act = homeBtn.dataset.home;
+    if (act === 'blank') $('#blank').click();
+    else if (act === 'text') $('#addTextPageBtn').click();
+    else if (act === 'tools') $('#openToolsBtn').click();
+    else if (act === 'add') $('#file').click();
+    return;
+  }
+
+  const card = e.target.closest('.card');
+  if (!card) return;
+  const i = Number(card.dataset.i);
+  const p = state.pages[i];
+  if (!p) return;
+
+  if (e.target.matches('input[type="checkbox"]')) {
+    p.sel = e.target.checked;
+    card.classList.toggle('sel', p.sel);
+    updateCount();
+    return;
+  }
+
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  runPageAction(i, btn.dataset.act);
 });
 
 let dragIdx = null;
@@ -536,10 +595,44 @@ toolsModal.addEventListener('click', (e) => {
   if (e.target === toolsModal) closeToolsDrawer();
 });
 
-// Mobile dock buttons delegate directly to core export/share/print buttons
-$('#dockExportBtn').onclick = () => $('#exportPdf').click();
-$('#dockShareBtn').onclick = () => $('#sharePdfBtn').click();
-$('#dockPrintBtn').onclick = () => $('#printPdfBtn').click();
+// Mobile 4-Tab Dock + Export & Share Native Bottom Sheet
+const exportModal = $('#exportModal');
+const openExportSheet = () => {
+  if (!state.pages.length) {
+    say('Pehle kam se kam 1 PDF ya Photo add karein.');
+    return;
+  }
+  const opts = getExportOpts();
+  const tags = [`${state.pages.length} page${state.pages.length === 1 ? '' : 's'}`];
+  if (opts.compress) tags.push('Compressed');
+  if (opts.userPassword) tags.push('🔒 Locked');
+  if (opts.watermark) tags.push('Watermark');
+  const sub = $('#exportSheetSub');
+  if (sub) sub.textContent = tags.join(' · ');
+  exportModal?.classList.remove('hidden');
+};
+const closeExportSheet = () => exportModal?.classList.add('hidden');
+
+$('#dockCombineBtn')?.addEventListener('click', () => $('#combineOnOneBtn').click());
+$('#dockExportBtn')?.addEventListener('click', openExportSheet);
+$('#closeExportBtn')?.addEventListener('click', closeExportSheet);
+exportModal?.addEventListener('click', (e) => {
+  if (e.target === exportModal) closeExportSheet();
+});
+$('#sheetDownloadBtn')?.addEventListener('click', () => { closeExportSheet(); $('#exportPdf').click(); });
+$('#sheetShareBtn')?.addEventListener('click', () => { closeExportSheet(); $('#sharePdfBtn').click(); });
+$('#sheetPrintBtn')?.addEventListener('click', () => { closeExportSheet(); $('#printPdfBtn').click(); });
+$('#sheetToolsShortcut')?.addEventListener('click', () => { closeExportSheet(); openToolsDrawer(); });
+
+// Native Mobile Contextual Selection Bar Wiring
+$('#selBarClose')?.addEventListener('click', () => $('#selNone').click());
+$('#selBarAll')?.addEventListener('click', () => $('#selAll').click());
+$('#selBarCombine')?.addEventListener('click', () => $('#combineOnOneBtn').click());
+$('#selBarRot')?.addEventListener('click', () => $('#rotSel').click());
+$('#selBarDel')?.addEventListener('click', () => $('#delSel').click());
+
+// Render initial Native Home Dashboard immediately on load
+renderGrid();
 
 // Show green indicator dot on Tools button whenever Compress/Watermark/PageNums/Flatten/Password is active
 function updateToolsIndicator() {
@@ -575,10 +668,15 @@ try {
 async function updateOfflineBadge() {
   const ready = await checkOfflineCacheReady();
   const isOffline = !navigator.onLine;
+  const pill = $('#offlinePill');
+  if (pill) {
+    pill.classList.toggle('hidden', !ready);
+    pill.textContent = isOffline ? '● Offline' : '✓ Offline Ready';
+  }
   if (ready) {
-    say(isOffline ? '✔ Offline mode active — PDF add, edit aur export bina net chalega.' : '✔ Offline Ready — bina internet ke bhi PDF add, edit aur export chalega.');
+    say(isOffline ? '✔ Offline mode active — bina net chal raha hai.' : '✔ Offline Ready — ab bina internet ke bhi chalega.');
   } else if (isOffline) {
-    say('⚠ Offline: Core PDF engine abhi cache nahi hua hai. 1 baar net ON karke page reload karein.');
+    say('⚠ Offline: Pehli baar 1 bar net ON karke reload karein.', true);
   }
 }
 

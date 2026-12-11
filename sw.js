@@ -1,8 +1,8 @@
-// Service Worker v5.2 (True Offline Edition):
+// Service Worker v5.4 (True Offline Edition):
 // - Precaches BOTH App Shell AND Core PDF Engines (PDF.js, PDF.js Worker, pdf-lib, JSZip) on first open!
 // - Fixes opaque-response bug so CDN scripts actually stay cached offline.
 // - Never returns HTML for failed JS/CSS requests.
-const CACHE_NAME = 'pdf-studio-pro-v5.2';
+const CACHE_NAME = 'pdf-studio-pro-v5.4';
 
 const APP_SHELL = [
   './',

@@ -1,4 +1,4 @@
-// Virtualized low-RAM thumbnail grid with instant page-jump reorder (mobile-friendly) + desktop drag-and-drop.
+// Virtualized low-RAM thumbnail grid with Native Android Home Dashboard + clean 2-button mobile cards & full desktop cards.
 import { state, sources, getApproxMemoryMB } from './state.js';
 import { renderPage } from './render.js';
 
@@ -72,14 +72,15 @@ function buildCard(p, i) {
       <label><input type="checkbox" ${p.sel ? 'checked' : ''} /> Page ${i + 1}</label>
       <div style="display:flex;gap:4px;align-items:center;">
         <span>${p.rotation ? p.rotation + '°' : ''}</span>
-        <button class="jump-btn" data-act="jump" title="Move to any page number">Move #</button>
+        <button class="jump-btn desk-only" data-act="jump" title="Move to any page number">Move #</button>
       </div>
     </div>
-    <div class="thumb">
+    <div class="thumb" data-act="edit" title="Tap to edit in Studio">
       <canvas width="0" height="0"></canvas>
+      <span class="page-num-chip">${i + 1}</span>
       ${badge ? `<span class="tag-badge">${badge}</span>` : ''}
     </div>
-    <div class="acts">
+    <div class="acts-desk">
       <button data-act="l" title="Move Left">◀</button>
       <button data-act="rot" title="Rotate 90°">↻</button>
       <button data-act="dup" title="Duplicate Page">⧉</button>
@@ -89,6 +90,10 @@ function buildCard(p, i) {
       <button data-act="png" title="Download PNG">PNG</button>
       <button data-act="del" title="Remove Page">🗑</button>
     </div>
+    <div class="acts-mob">
+      <button data-act="edit" class="mob-edit-btn">✏ Edit</button>
+      <button data-act="menu" class="mob-more-btn" aria-label="More page options">⋮</button>
+    </div>
   `;
   return c;
 }
@@ -97,11 +102,20 @@ export function updateCount() {
   const n = state.pages.length;
   const s = state.pages.filter((p) => p.sel).length;
   const memMB = getApproxMemoryMB();
+
   document.getElementById('count').textContent = `${n} page${n === 1 ? '' : 's'}${s ? ` · ${s} sel` : ''}`;
   const mem = document.getElementById('memInfo');
   if (mem) mem.textContent = `${memMB} MB RAM`;
   const sheetStats = document.getElementById('sheetStats');
-  if (sheetStats) sheetStats.textContent = `${n} page${n === 1 ? '' : 's'} · ${memMB} MB RAM · 100% local`;
+  if (sheetStats) sheetStats.textContent = `${n} page${n === 1 ? '' : 's'} · ${memMB} MB RAM · local`;
+
+  const selBar = document.getElementById('selectionBar');
+  const selBarCount = document.getElementById('selBarCount');
+  const hasSel = s > 0;
+  document.body.classList.toggle('has-selection', hasSel);
+  document.body.classList.toggle('empty-workspace', n === 0);
+  if (selBar) selBar.classList.toggle('hidden', !hasSel);
+  if (selBarCount) selBarCount.textContent = `${s} selected`;
 }
 
 export function renderGrid() {
@@ -118,13 +132,37 @@ export function renderGrid() {
 
   if (!state.pages.length) {
     grid.innerHTML = `
-      <div class="hint">
-        <div class="hero-icon">📄</div>
-        <h2>PDF ya Images add karein</h2>
-        <p class="subhint">Merge, Split, Pure-Vector 4-in-1 A4, Edit Text, Crop, Compress, Password &amp; OCR — 100% aapke device me.</p>
-        <div class="hero-actions">
-          <label for="file" class="btn pri hero-btn">＋ Add PDF / Images</label>
+      <div class="home-dash">
+        <label for="file" class="hero-card">
+          <span class="hero-card-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </span>
+          <h2>PDF ya Photo Chunein</h2>
+          <p>Merge, Edit Text, 4-in-1 Labels, Crop, Compress &amp; Sign — seedha aapke phone me.</p>
+          <span class="hero-cta">＋ File Select Karein</span>
+        </label>
+
+        <div class="home-section-label">Quick Start</div>
+        <div class="home-tiles">
+          <button type="button" class="home-tile" data-home="blank">
+            <span class="home-tile-ico ht-indigo">📄</span>
+            <div><b>Blank A4</b><small>Naya canvas kholein</small></div>
+          </button>
+          <button type="button" class="home-tile" data-home="text">
+            <span class="home-tile-ico ht-green">📝</span>
+            <div><b>Text → PDF</b><small>Likhai se PDF page</small></div>
+          </button>
+          <button type="button" class="home-tile" data-home="tools">
+            <span class="home-tile-ico ht-amber">⚙</span>
+            <div><b>Tools &amp; Lock</b><small>Split, Compress, ZIP</small></div>
+          </button>
+          <button type="button" class="home-tile" data-home="add">
+            <span class="home-tile-ico ht-pink">🧩</span>
+            <div><b>4-in-1 Labels</b><small>PDFs add karke set karein</small></div>
+          </button>
         </div>
+
+        <div class="offline-note-pill">🔒 Private &amp; Offline — koi file server par upload nahi hoti.</div>
       </div>`;
   } else {
     grid.replaceChildren(...state.pages.map(buildCard));

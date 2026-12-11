@@ -1,7 +1,9 @@
-// Pro Interactive Object-Based Vector Editor:
-// - Select, Move, Resize, Live-Edit, Delete ANY placed object (Text, Whiteout, Highlight, Box, Stamp, Vector Signature/Draw)
-// - Smart "Edit PDF Text" mode: detects existing PDF text blocks via PDF.js getTextContent() for 1-click replacement!
-// - Zero-bitmap lightweight vector Undo stack + Zoom controls + Reusable Signature.
+// PixelLab-Inspired Interactive Object-Based Vector Editor (v5.4):
+// - Layers Panel (Z-order up/down, Lock/Unlock, Duplicate, Delete, Select)
+// - 2-Finger Pinch-to-Zoom on Mobile + Floating Zoom Controls
+// - Clean Text Popup Dialog (prevents mobile keyboard from crushing canvas)
+// - PixelLab Position Pad (Nudge + Center H/V + 1-Tap A4 Fit Slots) & Color Swatches
+// - Smart "Edit PDF Text" mode via PDF.js getTextContent()
 import { sources } from './state.js';
 import { ingestPdfSourceOnly } from './ingest.js';
 import { ensurePdfjs } from './pdfjs.js';
@@ -10,21 +12,31 @@ import { renderPage, drawObjectsOnContext, loadImageEl } from './render.js';
 const SIGN_STORAGE_KEY = 'pdf_studio_saved_sign_v2';
 
 const TIPS = {
-  select: 'Kisi bhi object par click karke select karein → drag karke move karein, neeche-right handle se resize karein, ya Del dabaein.',
-  smartText: 'Neela box dikhega — PDF ke kisi bhi purane text par click karein, wo turant editable ban jayega!',
-  text: 'Text box me likhein (English ya Hindi), phir page par tap karein. Baad me Select se kabhi bhi move/edit kar sakte hain.',
-  whiteout: 'Purane hisse par drag karke patch box banayein. Exact paper color ke liye pehle "💧 Pick" dabaein.',
-  eyedropper: 'Page ke khali background par tap karein — exact color Patch box me set ho jayega.',
+  select: 'Item par tap karein → drag/resize karein, ya neeche Position/Style/Layers use karein. (2 ungli se pinch-zoom!)',
+  smartText: 'Neele box wale kisi bhi purane PDF text par tap karein — edit popup khul jayega!',
+  text: '"T+ Add Text" par tap karke naya text jodein.',
+  whiteout: 'Purane hisse par drag karke patch box banayein. Paper color ke liye "💧 Pick BG" use karein.',
+  eyedropper: 'Page ke khali paper par tap karein — exact background color pick ho jayega.',
   highlight: 'Important line par drag karke translucent highlighter lagayein.',
   rect: 'Page par drag karke crisp border/box banayein.',
-  draw: 'Mouse ya ungli se crisp vector draw/signature karein. "💾 Save Sign" se future ke liye save kar sakte hain.',
-  pdfEmbed: 'Direct PDF file chunein — bina image me badle Pure Vector PDF attach hoga! Select mode me drag/resize kar sakte hain.',
-  stamp: 'Apni image/logo/seal chunein, phir page par tap karein (Select tool se resize/move kar sakte hain).',
+  draw: 'Ungli ya mouse se crisp vector draw/signature karein. "💾 Save Sign" se save kar sakte hain.',
+  pdfEmbed: 'Direct PDF file chunein — Pure Vector PDF attach hoga! Select mode me drag/fit karein.',
+  stamp: 'Image/logo/seal chunein, phir page par tap karke lagayein.',
   crop: 'Page par drag karke area chunein — baaki margin crop ho jayega.'
 };
 
 let objCounter = 1;
 const nextObjId = () => `obj_${Date.now()}_${objCounter++}`;
+
+const SLOT_PRESETS = {
+  q1:   { xPct: 0.02, yPct: 0.02, wPct: 0.47, hPct: 0.47 },
+  q2:   { xPct: 0.51, yPct: 0.02, wPct: 0.47, hPct: 0.47 },
+  q3:   { xPct: 0.02, yPct: 0.51, wPct: 0.47, hPct: 0.47 },
+  q4:   { xPct: 0.51, yPct: 0.51, wPct: 0.47, hPct: 0.47 },
+  top:  { xPct: 0.02, yPct: 0.02, wPct: 0.96, hPct: 0.47 },
+  bot:  { xPct: 0.02, yPct: 0.51, wPct: 0.96, hPct: 0.47 },
+  full: { xPct: 0.02, yPct: 0.02, wPct: 0.96, hPct: 0.96 }
+};
 
 export function initEditor({ onSaved, onStatus }) {
   const modal = document.getElementById('editorModal');
@@ -38,6 +50,7 @@ export function initEditor({ onSaved, onStatus }) {
   const inkColor = document.getElementById('inkColor');
   const patchColor = document.getElementById('patchColor');
   const toolSize = document.getElementById('toolSize');
+  const sizeValLbl = document.getElementById('sizeValLbl');
   const textInput = document.getElementById('textInput');
   const stampFile = document.getElementById('stampFile');
   const embedPdfFile = document.getElementById('embedPdfFile');
@@ -49,9 +62,93 @@ export function initEditor({ onSaved, onStatus }) {
   const gridDensitySel = document.getElementById('gridDensity');
   const snapToggleBtn = document.getElementById('snapToggleBtn');
   const ratioToggleBtn = document.getElementById('ratioToggleBtn');
-  const fitSlotSel = document.getElementById('fitSlotSel');
+  const tileRatioBtn = document.getElementById('tileRatioBtn');
+  const tileGridBtn = document.getElementById('tileGridBtn');
+  const tileSnapBtn = document.getElementById('tileSnapBtn');
+  const tileFitBtn = document.getElementById('tileFitBtn');
 
-  // Free Stretch mode: ON = corners & edges dono free stretch honge; OFF = corners aspect ratio lock rakhenge (edge handles hamesha free stretch)
+  // PixelLab Layers, Trays & Clean Text Modal refs
+  const layersToggleBtn = document.getElementById('layersToggleBtn');
+  const tileLayersBtn = document.getElementById('tileLayersBtn');
+  const layersCountBadge = document.getElementById('layersCountBadge');
+  const layersDrawer = document.getElementById('layersDrawer');
+  const layersList = document.getElementById('layersList');
+  const closeLayersBtn = document.getElementById('closeLayersBtn');
+
+  const studioTray = document.getElementById('studioTray');
+  const trayPosition = document.getElementById('trayPosition');
+  const trayStyle = document.getElementById('trayStyle');
+  const trayGrid = document.getElementById('trayGrid');
+
+  const selActionStrip = document.getElementById('selActionStrip');
+  const selEditTextBtn = document.getElementById('selEditTextBtn');
+  const selPosTrayBtn = document.getElementById('selPosTrayBtn');
+  const selStyleTrayBtn = document.getElementById('selStyleTrayBtn');
+  const selDupObjBtn = document.getElementById('selDupObjBtn');
+  const nudgeStepBtn = document.getElementById('nudgeStepBtn');
+
+  const editorTextModal = document.getElementById('editorTextModal');
+  const editorTextTitle = document.getElementById('editorTextTitle');
+  const confirmEditorTextBtn = document.getElementById('confirmEditorTextBtn');
+  const cancelEditorTextBtn = document.getElementById('cancelEditorTextBtn');
+  const cancelEditorTextBtn2 = document.getElementById('cancelEditorTextBtn2');
+
+  let activeCategory = 'select';
+  let activeTray = null; // null | 'position' | 'style' | 'grid'
+  let nudgeFine = false;
+  let textModalTargetId = null; // null => adding new text, string => editing existing text object
+
+  function openTray(name) {
+    if (activeTray === name) {
+      closeTray();
+      return;
+    }
+    activeTray = name;
+    trayPosition?.classList.toggle('hidden', name !== 'position');
+    trayStyle?.classList.toggle('hidden', name !== 'style');
+    trayGrid?.classList.toggle('hidden', name !== 'grid');
+    studioTray?.classList.toggle('hidden', !name);
+    selPosTrayBtn?.classList.toggle('active', name === 'position');
+    selStyleTrayBtn?.classList.toggle('active', name === 'style');
+  }
+
+  function closeTray() {
+    activeTray = null;
+    studioTray?.classList.add('hidden');
+    trayPosition?.classList.add('hidden');
+    trayStyle?.classList.add('hidden');
+    trayGrid?.classList.add('hidden');
+    selPosTrayBtn?.classList.remove('active');
+    selStyleTrayBtn?.classList.remove('active');
+  }
+
+  document.querySelectorAll('[data-close-tray]').forEach((b) => b.addEventListener('click', closeTray));
+  document.querySelectorAll('[data-open-tray]').forEach((b) => {
+    b.addEventListener('click', () => openTray(b.dataset.openTray));
+  });
+
+  function setCategory(cat) {
+    activeCategory = cat || 'select';
+    document.querySelectorAll('.cat-tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.cat === activeCategory);
+    });
+    document.querySelectorAll('#toolRibbon > [data-cat]').forEach((el) => {
+      el.classList.toggle('cat-hidden', el.dataset.cat !== activeCategory);
+    });
+    if (activeCategory === 'grid') openTray('grid');
+    else if (activeTray === 'grid') closeTray();
+  }
+
+  document.querySelectorAll('.cat-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const cat = tab.dataset.cat;
+      setCategory(cat);
+      if (cat === 'select') setTool('select');
+      else if (cat === 'draw' && !['draw', 'whiteout', 'eyedropper', 'highlight', 'rect'].includes(tool)) setTool('draw');
+    });
+  });
+
+  // Free Stretch toggle
   let freeStretch = true;
   try {
     const savedF = localStorage.getItem('pdf_studio_free_stretch');
@@ -60,49 +157,30 @@ export function initEditor({ onSaved, onStatus }) {
 
   function syncRatioUI() {
     ratioToggleBtn.classList.toggle('active', freeStretch);
-    ratioToggleBtn.textContent = freeStretch ? '🔓 Free Fit' : '🔒 Lock Ratio';
+    ratioToggleBtn.textContent = freeStretch ? '🔓 Free' : '🔒 Lock';
+    if (tileRatioBtn) {
+      tileRatioBtn.classList.toggle('active', freeStretch);
+      tileRatioBtn.innerHTML = freeStretch
+        ? '<span class="st-tile-ico">🔓</span><span>Free Fit</span>'
+        : '<span class="st-tile-ico">🔒</span><span>Lock Ratio</span>';
+    }
   }
   syncRatioUI();
 
+  tileRatioBtn?.addEventListener('click', () => ratioToggleBtn.click());
   ratioToggleBtn.addEventListener('click', () => {
     freeStretch = !freeStretch;
     try { localStorage.setItem('pdf_studio_free_stretch', freeStretch ? '1' : '0'); } catch {}
     syncRatioUI();
     editorTip.textContent = freeStretch
-      ? '🔓 Free Fit ON — kisi bhi corner ya edge (upar/neeche/daayein/baayein) se khinch kar exact jagah me fit karein.'
-      : '🔒 Lock Ratio ON — corners proportion lock rakhenge, lekin neeche/side wale edge handles se abhi bhi free stretch kar sakte hain.';
+      ? '🔓 Free Fit ON — kisi bhi corner ya edge se khinch kar exact jagah me fit karein.'
+      : '🔒 Lock Ratio ON — corners proportion lock rakhenge.';
   });
 
-  const SLOT_PRESETS = {
-    q1:   { xPct: 0.02, yPct: 0.02, wPct: 0.47, hPct: 0.47 },
-    q2:   { xPct: 0.51, yPct: 0.02, wPct: 0.47, hPct: 0.47 },
-    q3:   { xPct: 0.02, yPct: 0.51, wPct: 0.47, hPct: 0.47 },
-    q4:   { xPct: 0.51, yPct: 0.51, wPct: 0.47, hPct: 0.47 },
-    top:  { xPct: 0.02, yPct: 0.02, wPct: 0.96, hPct: 0.47 },
-    bot:  { xPct: 0.02, yPct: 0.51, wPct: 0.96, hPct: 0.47 },
-    full: { xPct: 0.02, yPct: 0.02, wPct: 0.96, hPct: 0.96 }
-  };
-
-  fitSlotSel.addEventListener('change', () => {
-    const key = fitSlotSel.value;
-    fitSlotSel.value = '';
-    if (!key || !SLOT_PRESETS[key]) return;
-    const obj = getSelectedObj();
-    if (!obj || obj.type === 'path') return;
-    pushUndo();
-    const box = SLOT_PRESETS[key];
-    obj.xPct = box.xPct;
-    obj.yPct = box.yPct;
-    obj.wPct = box.wPct;
-    obj.hPct = box.hPct;
-    editorTip.textContent = `✔ Selected item ko "${key.toUpperCase()}" slot me pure vector fit kar diya!`;
-    redraw();
-  });
-
-  // Non-printing guide grid state (sirf editor me dikhega, PDF/PNG/Print me kabhi nahi jayega)
+  // Non-printing Guide Grid
   let showGrid = true;
   let snapToGrid = true;
-  let gridMode = '20'; // '10' | '20' | '40' | 'a4cm'
+  let gridMode = '20';
   try {
     const savedG = localStorage.getItem('pdf_studio_grid_show');
     if (savedG !== null) showGrid = savedG === '1';
@@ -115,16 +193,22 @@ export function initEditor({ onSaved, onStatus }) {
   function syncGridUI() {
     gridToggleBtn.classList.toggle('active', showGrid);
     snapToggleBtn.classList.toggle('active', snapToGrid);
+    tileGridBtn?.classList.toggle('active', showGrid);
+    tileSnapBtn?.classList.toggle('active', snapToGrid);
     gridDensitySel.value = gridMode;
   }
   syncGridUI();
+
+  tileGridBtn?.addEventListener('click', () => gridToggleBtn.click());
+  tileSnapBtn?.addEventListener('click', () => snapToggleBtn.click());
+  tileFitBtn?.addEventListener('click', () => document.getElementById('zoomFitBtn')?.click());
 
   gridToggleBtn.addEventListener('click', () => {
     showGrid = !showGrid;
     try { localStorage.setItem('pdf_studio_grid_show', showGrid ? '1' : '0'); } catch {}
     syncGridUI();
     editorTip.textContent = showGrid
-      ? 'Layout Grid ON (ye sirf guide lines hain — PDF export ya print me nahi aayengi).'
+      ? 'Layout Grid ON (sirf guide lines — print/export me nahi aayengi).'
       : 'Layout Grid OFF.';
     redraw();
   });
@@ -133,18 +217,13 @@ export function initEditor({ onSaved, onStatus }) {
     snapToGrid = !snapToGrid;
     try { localStorage.setItem('pdf_studio_grid_snap', snapToGrid ? '1' : '0'); } catch {}
     syncGridUI();
-    editorTip.textContent = snapToGrid
-      ? 'Snap-to-Grid ON — drag/resize karne par objects grid lines par chipak kar seedhe set honge.'
-      : 'Snap-to-Grid OFF — free movement mode.';
+    editorTip.textContent = snapToGrid ? 'Snap-to-Grid ON.' : 'Snap-to-Grid OFF.';
   });
 
   gridDensitySel.addEventListener('change', () => {
     gridMode = gridDensitySel.value;
     try { localStorage.setItem('pdf_studio_grid_mode', gridMode); } catch {}
-    if (!showGrid) {
-      showGrid = true;
-      syncGridUI();
-    }
+    if (!showGrid) { showGrid = true; syncGridUI(); }
     redraw();
   });
 
@@ -179,7 +258,6 @@ export function initEditor({ onSaved, onStatus }) {
     const { cols, rows } = getGridDivisions();
     overlayCtx.save();
 
-    // 1. Subtle minor/major grid lines
     for (let c = 1; c < cols; c++) {
       const x = Math.round((c / cols) * w) + 0.5;
       const isMajor = cols >= 20 && c % 5 === 0;
@@ -201,7 +279,6 @@ export function initEditor({ onSaved, onStatus }) {
       overlayCtx.stroke();
     }
 
-    // 2. Exact Center Crosshair (50% X & 50% Y)
     const midX = Math.round(w * 0.5) + 0.5;
     const midY = Math.round(h * 0.5) + 0.5;
     overlayCtx.strokeStyle = 'rgba(236, 72, 153, 0.55)';
@@ -214,14 +291,12 @@ export function initEditor({ onSaved, onStatus }) {
     overlayCtx.lineTo(w, midY);
     overlayCtx.stroke();
 
-    // 3. Safe Print Margin Box (3% inset)
     const mx = Math.round(w * 0.03) + 0.5;
     const my = Math.round(h * 0.03) + 0.5;
     overlayCtx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
     overlayCtx.lineWidth = 1;
     overlayCtx.setLineDash([4, 4]);
     overlayCtx.strokeRect(mx, my, Math.round(w * 0.94), Math.round(h * 0.94));
-
     overlayCtx.restore();
   }
 
@@ -231,31 +306,34 @@ export function initEditor({ onSaved, onStatus }) {
   let cropBox = null;
   let undoStack = [];
   let selectedId = null;
-  let detectedTextItems = []; // [{ xPct, yPct, wPct, hPct, sizePct, text }]
+  let detectedTextItems = [];
   let pendingStampDataUrl = null;
   let pendingStampAspect = 1;
 
   let zoom = 1.0;
   let baseStageWidth = 760;
 
-  // Interaction state
-  let mode = null; // 'dragObj' | 'resizeObj' | 'drawBox' | 'drawPath'
-  let activeHandle = null; // 'nw'|'n'|'ne'|'e'|'se'|'s'|'sw'|'w'
+  // Interaction & Pinch-to-Zoom state
+  let mode = null; // 'dragObj' | 'resizeObj' | 'drawBox' | 'drawPath' | 'pinch'
+  let activeHandle = null;
   let startX = 0, startY = 0;
   let origObjSnap = null;
   let activePath = null;
   let previewBox = null;
+  const activePointers = new Map();
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1.0;
 
   function applyZoom() {
-    zoom = Math.max(0.5, Math.min(2.5, zoom));
+    zoom = Math.max(0.5, Math.min(3.0, zoom));
     stage.style.width = `${Math.round(baseStageWidth * zoom)}px`;
     zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
   }
 
-  document.getElementById('zoomInBtn').addEventListener('click', () => { zoom += 0.2; applyZoom(); });
-  document.getElementById('zoomOutBtn').addEventListener('click', () => { zoom -= 0.2; applyZoom(); });
+  document.getElementById('zoomInBtn').addEventListener('click', () => { zoom += 0.25; applyZoom(); });
+  document.getElementById('zoomOutBtn').addEventListener('click', () => { zoom -= 0.25; applyZoom(); });
   document.getElementById('zoomFitBtn').addEventListener('click', () => {
-    const avail = Math.max(260, (stageWrap?.clientWidth || window.innerWidth) - 20);
+    const avail = Math.max(260, (stageWrap?.clientWidth || window.innerWidth) - 24);
     baseStageWidth = Math.min(820, bgCanvas.width || avail, avail);
     zoom = 1.0;
     applyZoom();
@@ -265,49 +343,303 @@ export function initEditor({ onSaved, onStatus }) {
     return objects.find((o) => o.id === selectedId) || null;
   }
 
-  function syncSelectionUI() {
-    const obj = getSelectedObj();
-    deleteObjBtn.classList.toggle('hidden', !obj);
-    fitSlotSel.classList.toggle('hidden', !obj || obj.type === 'path');
-    if (obj && obj.type === 'text') {
-      textInput.value = obj.text || '';
-      inkColor.value = obj.color || '#111827';
-    }
+  // ---- PixelLab Layers Panel ----
+  function getLayerLabel(obj, idx) {
+    if (obj.type === 'pdfEmbed') return `📄 PDF Layer ${(obj.embedPageIndex || 0) + 1}`;
+    if (obj.type === 'text') return `T "${(obj.text || 'Text').slice(0, 18)}"`;
+    if (obj.type === 'stamp') return `🖼 Photo / Sign #${idx + 1}`;
+    if (obj.type === 'whiteout') return `▭ Whiteout #${idx + 1}`;
+    if (obj.type === 'highlight') return `🖍 Highlight #${idx + 1}`;
+    if (obj.type === 'rect') return `▢ Box #${idx + 1}`;
+    if (obj.type === 'path') return `✏ Drawing #${idx + 1}`;
+    return `Layer #${idx + 1}`;
   }
 
-  function setTool(nextTool) {
-    tool = nextTool;
-    document.querySelectorAll('.tool-btn').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
-    editorTip.textContent = TIPS[tool] || '';
-    overlayCanvas.style.cursor = tool === 'select' ? 'default' : tool === 'smartText' ? 'pointer' : 'crosshair';
-    if (tool === 'highlight' && inkColor.value === '#111827') inkColor.value = '#fde047';
-    if (tool === 'text' && inkColor.value === '#fde047') inkColor.value = '#111827';
-    if (tool !== 'select') {
-      selectedId = null;
-      syncSelectionUI();
+  function renderLayersPanel() {
+    if (layersCountBadge) {
+      layersCountBadge.textContent = String(objects.length);
+      layersCountBadge.classList.toggle('hidden', objects.length === 0);
     }
+    if (!layersList || layersDrawer.classList.contains('hidden')) return;
+
+    if (!objects.length) {
+      layersList.innerHTML = '<div class="layers-empty">Abhi koi layer nahi hai.<br/>Neeche se Text, +PDF, Photo ya Draw add karein.</div>';
+      return;
+    }
+
+    // Show top-most layer first (PixelLab standard Z-order)
+    const frag = document.createDocumentFragment();
+    for (let i = objects.length - 1; i >= 0; i--) {
+      const o = objects[i];
+      const row = document.createElement('div');
+      row.className = 'layer-item' + (o.id === selectedId ? ' active' : '') + (o.locked ? ' locked' : '');
+      row.dataset.lid = o.id;
+      row.innerHTML = `
+        <span class="layer-name">${getLayerLabel(o, i)}</span>
+        <div class="layer-acts">
+          <button type="button" data-lact="up" title="Bring Forward">↑</button>
+          <button type="button" data-lact="down" title="Send Backward">↓</button>
+          <button type="button" data-lact="lock" class="${o.locked ? 'lock-on' : ''}" title="Lock/Unlock">${o.locked ? '🔒' : '🔓'}</button>
+          <button type="button" data-lact="dup" title="Duplicate">⧉</button>
+          <button type="button" data-lact="del" class="del-l" title="Delete">🗑</button>
+        </div>
+      `;
+      frag.appendChild(row);
+    }
+    layersList.replaceChildren(frag);
+  }
+
+  function toggleLayersDrawer(force) {
+    const show = typeof force === 'boolean' ? force : layersDrawer.classList.contains('hidden');
+    layersDrawer.classList.toggle('hidden', !show);
+    layersToggleBtn?.classList.toggle('active', show);
+    tileLayersBtn?.classList.toggle('active', show);
+    if (show) renderLayersPanel();
+  }
+
+  layersToggleBtn?.addEventListener('click', () => toggleLayersDrawer());
+  tileLayersBtn?.addEventListener('click', () => toggleLayersDrawer());
+  closeLayersBtn?.addEventListener('click', () => toggleLayersDrawer(false));
+
+  function duplicateObjectById(id) {
+    const idx = objects.findIndex((o) => o.id === id);
+    if (idx < 0) return;
+    pushUndo();
+    const copy = JSON.parse(JSON.stringify(objects[idx]));
+    copy.id = nextObjId();
+    copy.locked = false;
+    if (copy.type === 'path' && copy.points) {
+      copy.points = copy.points.map(([px, py]) => [Math.min(0.98, px + 0.03), Math.min(0.98, py + 0.03)]);
+    } else {
+      copy.xPct = Math.min(0.92, (copy.xPct || 0) + 0.03);
+      copy.yPct = Math.min(0.92, (copy.yPct || 0) + 0.03);
+    }
+    objects.splice(idx + 1, 0, copy);
+    setTool('select');
+    selectedId = copy.id;
+    syncSelectionUI();
+    redraw();
+    editorTip.textContent = '✔ Layer duplicate ho gaya!';
+  }
+
+  layersList?.addEventListener('click', (e) => {
+    const row = e.target.closest('.layer-item');
+    if (!row) return;
+    const id = row.dataset.lid;
+    const idx = objects.findIndex((o) => o.id === id);
+    if (idx < 0) return;
+
+    const actBtn = e.target.closest('[data-lact]');
+    if (!actBtn) {
+      setTool('select');
+      selectedId = id;
+      syncSelectionUI();
+      redraw();
+      return;
+    }
+    const act = actBtn.dataset.lact;
+    if (act === 'up' && idx < objects.length - 1) {
+      pushUndo();
+      [objects[idx], objects[idx + 1]] = [objects[idx + 1], objects[idx]];
+      redraw();
+    } else if (act === 'down' && idx > 0) {
+      pushUndo();
+      [objects[idx], objects[idx - 1]] = [objects[idx - 1], objects[idx]];
+      redraw();
+    } else if (act === 'lock') {
+      pushUndo();
+      objects[idx].locked = !objects[idx].locked;
+      if (objects[idx].locked && selectedId === id) {
+        selectedId = null;
+        syncSelectionUI();
+      }
+      editorTip.textContent = objects[idx].locked ? '🔒 Layer locked — ab galti se touch hone par nahi hilega.' : '🔓 Layer unlocked.';
+      redraw();
+    } else if (act === 'dup') {
+      duplicateObjectById(id);
+    } else if (act === 'del') {
+      pushUndo();
+      objects.splice(idx, 1);
+      if (selectedId === id) selectedId = null;
+      syncSelectionUI();
+      redraw();
+    }
+    renderLayersPanel();
+  });
+
+  // ---- PixelLab Clean Text Popup Modal ----
+  function openEditorTextModal(targetObj = null) {
+    textModalTargetId = targetObj ? targetObj.id : null;
+    if (editorTextTitle) editorTextTitle.textContent = targetObj ? '✎ Text Edit Karein' : 'T+ Naya Text Likhein';
+    textInput.value = targetObj ? (targetObj.text || '') : '';
+    editorTextModal.classList.remove('hidden');
+    setTimeout(() => {
+      textInput.focus();
+      textInput.select();
+    }, 30);
+  }
+
+  function closeEditorTextModal() {
+    editorTextModal.classList.add('hidden');
+    textModalTargetId = null;
+  }
+
+  function commitEditorTextModal() {
+    const val = textInput.value.trim();
+    if (!val) {
+      closeEditorTextModal();
+      return;
+    }
+    const w = overlayCanvas.width || 595;
+    const h = overlayCanvas.height || 842;
+
+    if (textModalTargetId) {
+      const obj = objects.find((o) => o.id === textModalTargetId);
+      if (obj && obj.type === 'text') {
+        pushUndo();
+        obj.text = val;
+        updateTextBoxWidth(obj);
+        selectedId = obj.id;
+      }
+    } else {
+      pushUndo();
+      const pxSize = Math.max(16, Number(toolSize.value) * 3.2);
+      const newObj = {
+        id: nextObjId(),
+        type: 'text',
+        xPct: 0.2,
+        yPct: 0.35,
+        wPct: 0.25,
+        hPct: (pxSize * 1.25) / h,
+        sizePct: pxSize / h,
+        text: val,
+        color: inkColor.value,
+        bgColor: null
+      };
+      updateTextBoxWidth(newObj);
+      newObj.xPct = Math.max(0.04, (1 - newObj.wPct) / 2);
+      objects.push(newObj);
+      setTool('select');
+      selectedId = newObj.id;
+      editorTip.textContent = '✔ Text add ho gaya! Drag karke kahin bhi set karein ya Style se color/size badlein.';
+    }
+    closeEditorTextModal();
+    syncSelectionUI();
     redraw();
   }
 
-  document.querySelectorAll('.tool-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      setTool(btn.dataset.tool);
-      if (tool === 'stamp') stampFile.click();
-      if (tool === 'pdfEmbed') embedPdfFile.click();
-    });
-  });
-
-  // Live edit text/color/size of currently selected object
-  textInput.addEventListener('input', () => {
+  document.getElementById('tileAddTextBtn')?.addEventListener('click', () => openEditorTextModal(null));
+  selEditTextBtn?.addEventListener('click', () => {
     const obj = getSelectedObj();
-    if (obj && obj.type === 'text') {
-      obj.text = textInput.value;
-      updateTextBoxWidth(obj);
-      redraw();
+    if (obj && obj.type === 'text') openEditorTextModal(obj);
+  });
+  confirmEditorTextBtn?.addEventListener('click', commitEditorTextModal);
+  cancelEditorTextBtn?.addEventListener('click', closeEditorTextModal);
+  cancelEditorTextBtn2?.addEventListener('click', closeEditorTextModal);
+  textInput?.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      commitEditorTextModal();
     }
   });
 
+  // ---- Contextual Selection Strip & Trays ----
+  function syncSelectionUI() {
+    const obj = getSelectedObj();
+    selActionStrip?.classList.toggle('hidden', !obj);
+    selEditTextBtn?.classList.toggle('hidden', !obj || obj.type !== 'text');
+    selStyleTrayBtn?.classList.toggle('hidden', !obj || ['pdfEmbed', 'stamp'].includes(obj.type));
+    ratioToggleBtn?.classList.toggle('hidden', !obj || obj.type === 'path');
+
+    if (obj && obj.type === 'text') {
+      inkColor.value = obj.color || '#111827';
+      syncSwatchActive(inkColor.value);
+    }
+    if (!obj && (activeTray === 'position' || activeTray === 'style')) {
+      closeTray();
+    }
+    renderLayersPanel();
+  }
+
+  selPosTrayBtn?.addEventListener('click', () => openTray('position'));
+  selStyleTrayBtn?.addEventListener('click', () => openTray('style'));
+  selDupObjBtn?.addEventListener('click', () => { if (selectedId) duplicateObjectById(selectedId); });
+
+  // 1-Tap A4 Fit Slot Pills
+  document.querySelectorAll('[data-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.slot;
+      const obj = getSelectedObj();
+      if (!obj || obj.type === 'path' || !SLOT_PRESETS[key]) return;
+      pushUndo();
+      const box = SLOT_PRESETS[key];
+      obj.xPct = box.xPct;
+      obj.yPct = box.yPct;
+      obj.wPct = box.wPct;
+      obj.hPct = box.hPct;
+      editorTip.textContent = `✔ "${key.toUpperCase()}" slot me pure vector fit ho gaya!`;
+      redraw();
+    });
+  });
+
+  // PixelLab Relative Center H / V buttons
+  document.querySelectorAll('[data-center]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const obj = getSelectedObj();
+      if (!obj || obj.type === 'path') return;
+      pushUndo();
+      if (btn.dataset.center === 'h') obj.xPct = Math.max(0, (1 - obj.wPct) / 2);
+      if (btn.dataset.center === 'v') obj.yPct = Math.max(0, (1 - obj.hPct) / 2);
+      editorTip.textContent = '✔ Page ke bilkul beech me align ho gaya!';
+      redraw();
+    });
+  });
+
+  // PixelLab Position Nudge Pad (Fine 0.3% / Standard 1%)
+  nudgeStepBtn?.addEventListener('click', () => {
+    nudgeFine = !nudgeFine;
+    nudgeStepBtn.textContent = nudgeFine ? 'Step: Fine' : 'Step: 1%';
+  });
+
+  document.querySelectorAll('.nudge-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const obj = getSelectedObj();
+      if (!obj || obj.locked) return;
+      const dir = btn.dataset.nudge;
+      const step = nudgeFine ? 0.003 : 0.01;
+      const dx = dir === 'left' ? -step : dir === 'right' ? step : 0;
+      const dy = dir === 'up' ? -step : dir === 'down' ? step : 0;
+      pushUndo();
+      if (obj.type === 'path') {
+        obj.points = obj.points.map(([px, py]) => [px + dx, py + dy]);
+      } else {
+        obj.xPct = Math.max(0, Math.min(1 - obj.wPct, obj.xPct + dx));
+        obj.yPct = Math.max(0, Math.min(1 - obj.hPct, obj.yPct + dy));
+        editorTip.textContent = `Pos: X ${(obj.xPct * 100).toFixed(1)}%, Y ${(obj.yPct * 100).toFixed(1)}%`;
+      }
+      redraw();
+    });
+  });
+
+  // PixelLab Color Swatches + Size Slider live update
+  function syncSwatchActive(hex) {
+    const low = (hex || '').toLowerCase();
+    document.querySelectorAll('#inkSwatches .swatch').forEach((s) => {
+      s.classList.toggle('active', (s.dataset.ink || '').toLowerCase() === low);
+    });
+  }
+  syncSwatchActive(inkColor.value);
+
+  document.querySelectorAll('#inkSwatches .swatch').forEach((sw) => {
+    sw.addEventListener('click', () => {
+      inkColor.value = sw.dataset.ink;
+      syncSwatchActive(inkColor.value);
+      inkColor.dispatchEvent(new Event('input'));
+    });
+  });
+
   inkColor.addEventListener('input', () => {
+    syncSwatchActive(inkColor.value);
     const obj = getSelectedObj();
     if (obj && ['text', 'highlight', 'rect', 'path'].includes(obj.type)) {
       obj.color = inkColor.value;
@@ -326,6 +658,64 @@ export function initEditor({ onSaved, onStatus }) {
     }
   });
 
+  toolSize.addEventListener('input', () => {
+    if (sizeValLbl) sizeValLbl.textContent = toolSize.value;
+    const obj = getSelectedObj();
+    const h = overlayCanvas.height || 842;
+    if (!obj) return;
+    if (obj.type === 'text') {
+      obj.sizePct = Math.max(0.012, (Number(toolSize.value) * 3.2) / h);
+      updateTextBoxWidth(obj);
+      redraw();
+    } else if (obj.type === 'rect') {
+      obj.lineWidthPct = Math.max(0.002, (Number(toolSize.value) * 0.5) / h);
+      redraw();
+    } else if (obj.type === 'path') {
+      obj.sizePct = Math.max(0.002, Number(toolSize.value) / h);
+      redraw();
+    }
+  });
+
+  const TOOL_CAT_MAP = {
+    select: 'select',
+    crop: 'select',
+    smartText: 'text',
+    text: 'text',
+    pdfEmbed: 'add',
+    stamp: 'add',
+    draw: 'draw',
+    whiteout: 'draw',
+    eyedropper: 'draw',
+    highlight: 'draw',
+    rect: 'draw'
+  };
+
+  function setTool(nextTool) {
+    if (!nextTool) return;
+    tool = nextTool;
+    if (TOOL_CAT_MAP[tool] && TOOL_CAT_MAP[tool] !== activeCategory) {
+      setCategory(TOOL_CAT_MAP[tool]);
+    }
+    document.querySelectorAll('.tool-btn[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
+    editorTip.textContent = TIPS[tool] || '';
+    overlayCanvas.style.cursor = tool === 'select' ? 'default' : tool === 'smartText' ? 'pointer' : 'crosshair';
+    if (tool === 'highlight' && inkColor.value === '#111827') { inkColor.value = '#fde047'; syncSwatchActive('#fde047'); }
+    if (tool === 'text' && inkColor.value === '#fde047') { inkColor.value = '#111827'; syncSwatchActive('#111827'); }
+    if (tool !== 'select') {
+      selectedId = null;
+      syncSelectionUI();
+    }
+    redraw();
+  }
+
+  document.querySelectorAll('.tool-btn[data-tool]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setTool(btn.dataset.tool);
+      if (tool === 'stamp') stampFile.click();
+      if (tool === 'pdfEmbed') embedPdfFile.click();
+    });
+  });
+
   stampFile.addEventListener('change', (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -335,13 +725,32 @@ export function initEditor({ onSaved, onStatus }) {
       const img = await loadImageEl(dataUrl);
       pendingStampDataUrl = dataUrl;
       pendingStampAspect = img.height / Math.max(1, img.width);
-      editorTip.textContent = 'Stamp ready hai — page par tap karke lagayein.';
+      // Immediately place in center so mobile users don't wonder "ab kahan tap karu?"
+      const w = overlayCanvas.width || 595;
+      const h = overlayCanvas.height || 842;
+      pushUndo();
+      const tw = Math.min(w * 0.45, Math.max(110, w * 0.35));
+      const th = Math.min(h * 0.5, tw * pendingStampAspect);
+      const newObj = {
+        id: nextObjId(),
+        type: 'stamp',
+        xPct: Math.max(0.05, (1 - tw / w) / 2),
+        yPct: Math.max(0.05, (1 - th / h) / 2),
+        wPct: tw / w,
+        hPct: th / h,
+        dataUrl
+      };
+      objects.push(newObj);
+      setTool('select');
+      selectedId = newObj.id;
+      syncSelectionUI();
+      editorTip.textContent = '✔ Photo/Logo add ho gaya! Drag/resize ya Position se exact set karein.';
+      redraw();
     };
     reader.readAsDataURL(f);
     e.target.value = '';
   });
 
-  // Direct Pure-Vector PDF attachment handler (zero rasterization on PDF export!)
   embedPdfFile.addEventListener('change', async (e) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
@@ -370,7 +779,6 @@ export function initEditor({ onSaved, onStatus }) {
         const embedAspect = vp1.height / Math.max(1, vp1.width);
         const parentInvAspect = parentW / Math.max(1, parentH);
 
-        // Place 1st PDF top-left, 2nd top-right (bottom half stays cleanly empty!)
         const slot = objects.filter((o) => o.type === 'pdfEmbed').length % 4;
         const maxW = 0.45;
         const maxH = 0.46;
@@ -409,7 +817,7 @@ export function initEditor({ onSaved, onStatus }) {
         setTool('select');
         selectedId = objects[objects.length - 1].id;
         syncSelectionUI();
-        editorTip.textContent = `✔ ${addedCount} Pure-Vector PDF attach ho gayi! Drag karke move karein ya corner handle se resize karein.`;
+        editorTip.textContent = `✔ ${addedCount} Pure-Vector PDF attach ho gayi! Position/Fit Slot ya drag se adjust karein.`;
         await redraw();
       }
     } catch (err) {
@@ -431,7 +839,7 @@ export function initEditor({ onSaved, onStatus }) {
     const h = overlayCanvas.height || 1;
     const px = Math.max(8, obj.sizePct * h);
     overlayCtx.font = `600 ${px}px system-ui, Helvetica, Arial, sans-serif`;
-    const tw = overlayCtx.measureText(obj.text || 'Text').width + 8;
+    const tw = overlayCtx.measureText(obj.text || 'Text').width + 10;
     obj.wPct = Math.max(obj.minWPct || 0, Math.min(0.95, tw / w));
     obj.hPct = Math.max(obj.minHPct || 0, (px * 1.25) / h);
   }
@@ -480,10 +888,10 @@ export function initEditor({ onSaved, onStatus }) {
   }
 
   function hitTestResizeHandle(obj, x, y, pointerType = 'mouse') {
-    if (!obj || obj.type === 'path') return null;
+    if (!obj || obj.type === 'path' || obj.locked) return null;
     const rect = overlayCanvas.getBoundingClientRect();
     const scaleFactor = rect.width ? (overlayCanvas.width / rect.width) : 1;
-    const screenRadius = (pointerType === 'touch' || isCoarsePointer) ? 24 : 13;
+    const screenRadius = (pointerType === 'touch' || isCoarsePointer) ? 26 : 13;
     const r = Math.max(14, screenRadius * scaleFactor);
     for (const h of getHandlesPx(obj)) {
       if (Math.abs(x - h.x) <= r && Math.abs(y - h.y) <= r) return h;
@@ -493,8 +901,9 @@ export function initEditor({ onSaved, onStatus }) {
 
   function hitTestObject(x, y) {
     for (let i = objects.length - 1; i >= 0; i--) {
+      if (objects[i].locked) continue;
       const b = getObjectBoundsPx(objects[i]);
-      if (x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4) {
+      if (x >= b.x - 5 && x <= b.x + b.w + 5 && y >= b.y - 5 && y <= b.y + b.h + 5) {
         return objects[i];
       }
     }
@@ -531,7 +940,6 @@ export function initEditor({ onSaved, onStatus }) {
     const h = overlayCanvas.height;
     overlayCtx.clearRect(0, 0, w, h);
 
-    // 1. Highlight detected PDF text blocks in Smart Edit mode
     if (tool === 'smartText' && detectedTextItems.length) {
       overlayCtx.save();
       overlayCtx.strokeStyle = 'rgba(79, 70, 229, 0.55)';
@@ -544,13 +952,9 @@ export function initEditor({ onSaved, onStatus }) {
       overlayCtx.restore();
     }
 
-    // 2. Render all placed interactive objects
     await drawObjectsOnContext(overlayCtx, w, h, objects);
-
-    // 2b. Non-printing Layout Guide Grid (drawn ONLY in Editor overlay, never saved or exported)
     drawGuideGrid(w, h);
 
-    // 3. Render active drag-creation preview
     if (previewBox) {
       if (previewBox.kind === 'whiteout') {
         overlayCtx.fillStyle = patchColor.value;
@@ -574,16 +978,15 @@ export function initEditor({ onSaved, onStatus }) {
       drawCropShade(cropBox.xPct * w, cropBox.yPct * h, cropBox.wPct * w, cropBox.hPct * h);
     }
 
-    // 4. Selection bounding box + resize handle
     const selObj = getSelectedObj();
     if (selObj) {
       const b = getObjectBoundsPx(selObj);
       overlayCtx.save();
-      overlayCtx.strokeStyle = '#3b82f6';
-      overlayCtx.lineWidth = 1.8;
+      overlayCtx.strokeStyle = selObj.locked ? '#f59e0b' : '#3b82f6';
+      overlayCtx.lineWidth = 2;
       overlayCtx.setLineDash([5, 3]);
       overlayCtx.strokeRect(b.x, b.y, b.w, b.h);
-      if (selObj.type !== 'path') {
+      if (selObj.type !== 'path' && !selObj.locked) {
         overlayCtx.setLineDash([]);
         for (const hd of getHandlesPx(selObj)) {
           const isEdge = hd.id.length === 1;
@@ -592,7 +995,7 @@ export function initEditor({ onSaved, onStatus }) {
           overlayCtx.fillStyle = isEdge ? '#10b981' : '#3b82f6';
           overlayCtx.fillRect(hd.x - sz / 2, hd.y - sz / 2, sz, sz);
           overlayCtx.strokeStyle = '#ffffff';
-          overlayCtx.lineWidth = 1.5;
+          overlayCtx.lineWidth = 1.6;
           overlayCtx.strokeRect(hd.x - sz / 2, hd.y - sz / 2, sz, sz);
         }
       }
@@ -600,6 +1003,7 @@ export function initEditor({ onSaved, onStatus }) {
     }
 
     resetCropBtn.classList.toggle('hidden', !cropBox);
+    renderLayersPanel();
   }
 
   function drawCropShade(x, y, rw, rh) {
@@ -626,13 +1030,34 @@ export function initEditor({ onSaved, onStatus }) {
     };
   }
 
+  let lastTapTime = 0;
+  let lastTapId = null;
+
   overlayCanvas.addEventListener('pointerdown', (e) => {
     overlayCanvas.setPointerCapture(e.pointerId);
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // 2-Finger Pinch-to-Zoom on Mobile!
+    if (activePointers.size === 2) {
+      if (mode === 'drawPath' && activePath) {
+        objects = objects.filter((o) => o.id !== activePath.id);
+        activePath = null;
+      }
+      previewBox = null;
+      origObjSnap = null;
+      mode = 'pinch';
+      const pts = Array.from(activePointers.values());
+      pinchStartDist = Math.max(10, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+      pinchStartZoom = zoom;
+      return;
+    }
+
+    if (mode === 'pinch') return;
+
     const { x, y } = coords(e);
     const w = overlayCanvas.width;
     const h = overlayCanvas.height;
 
-    // 1. Select / Move / Resize mode
     if (tool === 'select') {
       const curSel = getSelectedObj();
       const hitH = curSel ? hitTestResizeHandle(curSel, x, y, e.pointerType) : null;
@@ -648,6 +1073,17 @@ export function initEditor({ onSaved, onStatus }) {
       selectedId = hit ? hit.id : null;
       syncSelectionUI();
       if (hit) {
+        // Double-tap text object opens PixelLab Text Edit popup directly!
+        const now = Date.now();
+        if (hit.type === 'text' && lastTapId === hit.id && now - lastTapTime < 340) {
+          lastTapTime = 0;
+          lastTapId = null;
+          openEditorTextModal(hit);
+          return;
+        }
+        lastTapTime = now;
+        lastTapId = hit.id;
+
         pushUndo();
         mode = 'dragObj';
         startX = x; startY = y;
@@ -657,14 +1093,13 @@ export function initEditor({ onSaved, onStatus }) {
       return;
     }
 
-    // 2. Smart Edit Existing PDF Text mode
     if (tool === 'smartText') {
       const hitText = detectedTextItems.find(
-        (it) => x >= it.xPct * w - 3 && x <= (it.xPct + it.wPct) * w + 3 &&
-                y >= it.yPct * h - 3 && y <= (it.yPct + it.hPct) * h + 3
+        (it) => x >= it.xPct * w - 4 && x <= (it.xPct + it.wPct) * w + 4 &&
+                y >= it.yPct * h - 4 && y <= (it.yPct + it.hPct) * h + 4
       );
       if (!hitText) {
-        editorTip.textContent = 'Kisi neele highlight kiye gaye text box par click karein (agar scanned PDF hai to Whiteout + Text use karein).';
+        editorTip.textContent = 'Neele box wale text par tap karein (scanned PDF ke liye Whiteout + Text use karein).';
         return;
       }
       const bgHex = samplePaperColorAround(hitText.xPct * w, hitText.yPct * h, hitText.wPct * w, hitText.hPct * h);
@@ -687,14 +1122,11 @@ export function initEditor({ onSaved, onStatus }) {
       setTool('select');
       selectedId = newObj.id;
       syncSelectionUI();
-      textInput.focus();
-      textInput.select();
-      editorTip.textContent = 'Upar Text box me naya text type karein — page par live update hoga!';
       redraw();
+      openEditorTextModal(newObj);
       return;
     }
 
-    // 3. Eyedropper
     if (tool === 'eyedropper') {
       const px = bgCanvas.getContext('2d').getImageData(
         Math.max(0, Math.min(bgCanvas.width - 1, Math.floor(x))),
@@ -708,33 +1140,6 @@ export function initEditor({ onSaved, onStatus }) {
       return;
     }
 
-    // 4. Add New Vector Text
-    if (tool === 'text') {
-      const txt = textInput.value.trim() || 'New Text';
-      pushUndo();
-      const pxSize = Math.max(12, Number(toolSize.value) * 3.0);
-      const newObj = {
-        id: nextObjId(),
-        type: 'text',
-        xPct: x / w,
-        yPct: Math.max(0, (y - pxSize * 0.5) / h),
-        wPct: 0.15,
-        hPct: (pxSize * 1.25) / h,
-        sizePct: pxSize / h,
-        text: txt,
-        color: inkColor.value,
-        bgColor: null
-      };
-      updateTextBoxWidth(newObj);
-      objects.push(newObj);
-      setTool('select');
-      selectedId = newObj.id;
-      syncSelectionUI();
-      redraw();
-      return;
-    }
-
-    // 5. Place Stamp / Logo / Saved Signature
     if (tool === 'stamp') {
       if (!pendingStampDataUrl) {
         stampFile.click();
@@ -760,7 +1165,6 @@ export function initEditor({ onSaved, onStatus }) {
       return;
     }
 
-    // 6. Vector Freehand Draw
     if (tool === 'draw') {
       pushUndo();
       mode = 'drawPath';
@@ -776,7 +1180,6 @@ export function initEditor({ onSaved, onStatus }) {
       return;
     }
 
-    // 7. Drag-box tools (Whiteout, Highlight, Rect, Crop)
     if (tool === 'whiteout' || tool === 'highlight' || tool === 'rect' || tool === 'crop') {
       pushUndo();
       mode = 'drawBox';
@@ -786,6 +1189,20 @@ export function initEditor({ onSaved, onStatus }) {
   });
 
   overlayCanvas.addEventListener('pointermove', (e) => {
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (mode === 'pinch' && activePointers.size >= 2) {
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchStartDist > 0) {
+        zoom = pinchStartZoom * (dist / pinchStartDist);
+        applyZoom();
+      }
+      return;
+    }
+
     const { x, y } = coords(e);
     if (!mode) {
       if (tool === 'select') {
@@ -797,28 +1214,27 @@ export function initEditor({ onSaved, onStatus }) {
       }
       return;
     }
+
     const w = overlayCanvas.width;
     const h = overlayCanvas.height;
 
     if (mode === 'dragObj') {
       const obj = getSelectedObj();
-      if (!obj || !origObjSnap) return;
+      if (!obj || !origObjSnap || obj.locked) return;
       const dxPct = (x - startX) / w;
       const dyPct = (y - startY) / h;
       if (obj.type === 'path') {
         obj.points = origObjSnap.points.map(([px, py]) => [px + dxPct, py + dyPct]);
       } else {
         const { cols, rows } = getGridDivisions();
-        const rawX = origObjSnap.xPct + dxPct;
-        const rawY = origObjSnap.yPct + dyPct;
-        obj.xPct = snapCoordPct(rawX, cols);
-        obj.yPct = snapCoordPct(rawY, rows);
-        editorTip.textContent = `Pos: X ${(obj.xPct * 100).toFixed(1)}%, Y ${(obj.yPct * 100).toFixed(1)}% · Size: W ${(obj.wPct * 100).toFixed(1)}%, H ${(obj.hPct * 100).toFixed(1)}% (Grid print/export me nahi aayegi)`;
+        obj.xPct = snapCoordPct(origObjSnap.xPct + dxPct, cols);
+        obj.yPct = snapCoordPct(origObjSnap.yPct + dyPct, rows);
+        editorTip.textContent = `X ${(obj.xPct * 100).toFixed(1)}% · Y ${(obj.yPct * 100).toFixed(1)}% · W ${(obj.wPct * 100).toFixed(1)}% × H ${(obj.hPct * 100).toFixed(1)}%`;
       }
       redraw();
     } else if (mode === 'resizeObj') {
       const obj = getSelectedObj();
-      if (!obj || !origObjSnap) return;
+      if (!obj || !origObjSnap || obj.locked) return;
       const { cols, rows } = getGridDivisions();
       const hd = activeHandle || 'se';
       const dxPct = (x - startX) / w;
@@ -836,8 +1252,6 @@ export function initEditor({ onSaved, onStatus }) {
       if (hd.includes('w')) left = Math.min(right - minW, Math.max(0, snapCoordPct(left + dxPct, cols)));
       if (hd.includes('n')) top = Math.min(bottom - minH, Math.max(0, snapCoordPct(top + dyPct, rows)));
 
-      // Edge handles (n/s/e/w) ALWAYS free-stretch independently!
-      // Corner handles (nw/ne/se/sw) lock ratio ONLY if user toggled Lock Ratio OR held Shift.
       const isCorner = hd.length === 2;
       const keepRatio = isCorner && (!freeStretch || e.shiftKey) && (obj.type === 'pdfEmbed' || obj.type === 'stamp');
       if (keepRatio) {
@@ -864,7 +1278,7 @@ export function initEditor({ onSaved, onStatus }) {
         const ratio = obj.hPct / Math.max(0.01, origObjSnap.hPct);
         obj.sizePct = Math.max(0.01, Math.min(0.25, origObjSnap.sizePct * ratio));
       }
-      editorTip.textContent = `Pos: X ${(obj.xPct * 100).toFixed(1)}%, Y ${(obj.yPct * 100).toFixed(1)}% · Size: W ${(obj.wPct * 100).toFixed(1)}%, H ${(obj.hPct * 100).toFixed(1)}% (${isCorner && keepRatio ? 'Ratio Locked' : 'Free Stretch'})`;
+      editorTip.textContent = `W ${(obj.wPct * 100).toFixed(1)}% × H ${(obj.hPct * 100).toFixed(1)}% (${isCorner && keepRatio ? 'Ratio Locked' : 'Free Stretch'})`;
       redraw();
     } else if (mode === 'drawPath' && activePath) {
       const last = activePath.points[activePath.points.length - 1];
@@ -886,7 +1300,12 @@ export function initEditor({ onSaved, onStatus }) {
     }
   });
 
-  overlayCanvas.addEventListener('pointerup', () => {
+  function endPointer(e) {
+    activePointers.delete(e.pointerId);
+    if (mode === 'pinch') {
+      if (activePointers.size === 0) mode = null;
+      return;
+    }
     if (!mode) return;
     const w = overlayCanvas.width;
     const h = overlayCanvas.height;
@@ -912,6 +1331,7 @@ export function initEditor({ onSaved, onStatus }) {
             lineWidthPct: Math.max(0.002, (Number(toolSize.value) * 0.5) / h)
           };
           objects.push(newObj);
+          setTool('select');
           selectedId = newObj.id;
           syncSelectionUI();
         }
@@ -924,7 +1344,10 @@ export function initEditor({ onSaved, onStatus }) {
     origObjSnap = null;
     activePath = null;
     redraw();
-  });
+  }
+
+  overlayCanvas.addEventListener('pointerup', endPointer);
+  overlayCanvas.addEventListener('pointercancel', endPointer);
 
   function deleteSelectedObject() {
     if (!selectedId) return;
@@ -939,6 +1362,10 @@ export function initEditor({ onSaved, onStatus }) {
 
   window.addEventListener('keydown', (e) => {
     if (modal.classList.contains('hidden')) return;
+    if (!editorTextModal.classList.contains('hidden')) {
+      if (e.key === 'Escape') closeEditorTextModal();
+      return;
+    }
     if (e.key === 'Escape') { close(); return; }
     if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -953,7 +1380,7 @@ export function initEditor({ onSaved, onStatus }) {
     }
     if (selectedId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       const obj = getSelectedObj();
-      if (!obj) return;
+      if (!obj || obj.locked) return;
       e.preventDefault();
       const step = e.shiftKey ? 0.0025 : 0.01;
       const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
@@ -963,17 +1390,16 @@ export function initEditor({ onSaved, onStatus }) {
       } else {
         obj.xPct = Math.max(0, Math.min(1 - obj.wPct, obj.xPct + dx));
         obj.yPct = Math.max(0, Math.min(1 - obj.hPct, obj.yPct + dy));
-        editorTip.textContent = `Pos: X ${(obj.xPct * 100).toFixed(1)}%, Y ${(obj.yPct * 100).toFixed(1)}% · Size: W ${(obj.wPct * 100).toFixed(1)}%, H ${(obj.hPct * 100).toFixed(1)}%`;
+        editorTip.textContent = `X ${(obj.xPct * 100).toFixed(1)}% · Y ${(obj.yPct * 100).toFixed(1)}%`;
       }
       redraw();
     }
   });
 
-  // Save drawn vector strokes as a clean reusable signature stamp
   document.getElementById('saveSignBtn').addEventListener('click', () => {
     const paths = objects.filter((o) => o.type === 'path' && o.points.length > 1);
     if (!paths.length) {
-      editorTip.textContent = 'Pehle "✏ Draw" se apna signature draw karein, phir Save Sign dabaein.';
+      editorTip.textContent = 'Pehle "✏ Draw" se apna signature banayein, phir Save Sign dabaein.';
       return;
     }
     const w = overlayCanvas.width;
@@ -1011,7 +1437,7 @@ export function initEditor({ onSaved, onStatus }) {
     }
     try {
       localStorage.setItem(SIGN_STORAGE_KEY, tmp.toDataURL('image/png'));
-      editorTip.textContent = '✔ Signature save ho gaya! Kisi bhi page par "✍ Sign" daba kar lagayein.';
+      editorTip.textContent = '✔ Signature save ho gaya! Kisi bhi page par "✍ Use Sign" se lagayein.';
     } catch {
       editorTip.textContent = '⚠ Signature save nahi hua (storage full).';
     }
@@ -1027,15 +1453,29 @@ export function initEditor({ onSaved, onStatus }) {
     const img = await loadImageEl(saved);
     pendingStampDataUrl = saved;
     pendingStampAspect = img.height / Math.max(1, img.width);
-    setTool('stamp');
-    editorTip.textContent = 'Saved signature ready hai — page par jahan lagana hai wahan tap karein.';
-  });
-
-  resetCropBtn.addEventListener('click', () => {
+    const w = overlayCanvas.width || 595;
+    const h = overlayCanvas.height || 842;
     pushUndo();
-    cropBox = null;
+    const tw = Math.min(w * 0.35, 180);
+    const th = tw * pendingStampAspect;
+    const newObj = {
+      id: nextObjId(),
+      type: 'stamp',
+      xPct: Math.max(0.05, (1 - tw / w) / 2),
+      yPct: Math.max(0.05, (1 - th / h) * 0.72),
+      wPct: tw / w,
+      hPct: th / h,
+      dataUrl: saved
+    };
+    objects.push(newObj);
+    setTool('select');
+    selectedId = newObj.id;
+    syncSelectionUI();
+    editorTip.textContent = '✔ Saved signature lag gaya! Drag karke exact jagah set karein.';
     redraw();
   });
+
+  resetCropBtn.addEventListener('click', () => { pushUndo(); cropBox = null; redraw(); });
 
   document.getElementById('undoBtn').addEventListener('click', () => {
     if (!undoStack.length) return;
@@ -1048,6 +1488,7 @@ export function initEditor({ onSaved, onStatus }) {
   });
 
   document.getElementById('clearEditsBtn').addEventListener('click', () => {
+    if (!objects.length && !cropBox) return;
     pushUndo();
     objects = [];
     cropBox = null;
@@ -1058,6 +1499,10 @@ export function initEditor({ onSaved, onStatus }) {
 
   function close() {
     modal.classList.add('hidden');
+    closeEditorTextModal();
+    closeTray();
+    toggleLayersDrawer(false);
+    activePointers.clear();
     bgCanvas.width = 0; bgCanvas.height = 0;
     overlayCanvas.width = 0; overlayCanvas.height = 0;
     undoStack = [];
@@ -1078,7 +1523,6 @@ export function initEditor({ onSaved, onStatus }) {
 
   document.getElementById('closeEditorBtn').addEventListener('click', close);
 
-  /** Extract existing PDF text bounding boxes via PDF.js getTextContent() for 1-click editing. */
   async function detectExistingPdfText(pageRef, targetScale) {
     detectedTextItems = [];
     const src = sources.get(pageRef.sourceId);
@@ -1122,6 +1566,8 @@ export function initEditor({ onSaved, onStatus }) {
     cropBox = pageRef.cropBox ? { ...pageRef.cropBox } : null;
     selectedId = null;
     zoom = 1.0;
+    closeTray();
+    toggleLayersDrawer(false);
     modal.classList.remove('hidden');
 
     let targetScale = 1.4;
@@ -1140,7 +1586,9 @@ export function initEditor({ onSaved, onStatus }) {
     applyZoom();
 
     await detectExistingPdfText(pageRef, targetScale);
-    setTool(detectedTextItems.length ? 'smartText' : 'select');
+    const startTool = objects.length ? 'select' : (detectedTextItems.length ? 'smartText' : 'select');
+    setCategory(TOOL_CAT_MAP[startTool] || 'select');
+    setTool(startTool);
     syncSelectionUI();
     redraw();
   }
