@@ -1,0 +1,17 @@
+{
+  "name": "PDF Studio Pro",
+  "short_name": "PDF Studio",
+  "description": "Offline-first, low-RAM All-in-One PDF Workbench, Interactive Vector Editor, OCR & Security Suite",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

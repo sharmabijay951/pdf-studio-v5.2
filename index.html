@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>PDF Studio Pro — Offline PDF Workbench</title>
+  <meta name="theme-color" content="#4f46e5" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icons/icon.svg" />
+  <link rel="stylesheet" href="src/styles.css" />
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+  <div id="fileProtoWarn" class="proto-warn hidden">
+    ⚠ Aapne <code>index.html</code> ko direct double-click (<code>file://</code>) se khola hai. Terminal me <code>python3 start-server.py</code> chalayein aur <code>http://localhost:8090</code> kholein.
+  </div>
+
+  <!-- Master hidden file input (triggered from Header, Empty Hero, or Mobile Bottom Dock) -->
+  <input id="file" type="file" accept=".pdf,application/pdf,image/*" multiple hidden />
+
+  <!-- Clean Single-Row Top Header -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-box">📄</span>
+      <div class="brand-text">
+        <b>PDF Studio</b>
+        <span id="count" class="count-sub">0 pages</span>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <span id="memInfo" class="muted-pill desk-only">0.0 MB RAM</span>
+      <span id="workerBadge" class="muted-pill desk-only" title="Background Web Worker status">Worker: Init</span>
+      <button id="openToolsBtn" class="btn tools-trigger" title="Split, Compress, Password, ZIP, Layout & Metadata">
+        ⚙ Tools<span id="toolsActiveDot" class="active-dot hidden"></span>
+      </button>
+      <button id="theme" class="icon-only" title="Toggle Dark/Light Theme">🌓</button>
+    </div>
+  </header>
+
+  <!-- Single Compact Action Strip (Horizontally scrollable 1-row ribbon on Mobile, clean toolbar on Desktop) -->
+  <nav class="quick-bar" aria-label="Quick actions">
+    <label for="file" class="btn pri desk-only">＋ Add PDF / Images</label>
+    <button id="combineOnOneBtn" class="chip" title="Selected pages ko 1 Blank A4 par upar Pure Vector me attach karein">🧩 Combine 1 A4</button>
+    <button id="blank" class="chip" title="Insert Blank A4 Page">□ Blank A4</button>
+    <button id="addTextPageBtn" class="chip" title="Create a page from Text / Notes">📝 Text→Page</button>
+    <button id="ocrSelectedBtn" class="chip" title="Extract text from selected/first page using lazy OCR">🔍 OCR</button>
+    <span class="bar-sep"></span>
+    <button id="selAll" class="chip">☑ Select All</button>
+    <button id="selNone" class="chip">Clear</button>
+    <button id="rotSel" class="chip">↻ Rotate</button>
+    <button id="delSel" class="chip danger-outline">🗑 Delete</button>
+    <button id="clearAll" class="chip danger-outline">Reset</button>
+
+    <div class="desk-export-grp desk-only">
+      <button id="exportPdf" class="btn success">⬇ Export PDF</button>
+      <button id="sharePdfBtn" class="icon-only" title="Share PDF">📤</button>
+      <button id="printPdfBtn" class="icon-only" title="Print PDF">🖨</button>
+    </div>
+  </nav>
+
+  <!-- Compact Status & Progress Strip -->
+  <div class="status-wrap">
+    <p id="status" role="status">Ready — offline &amp; private on your device.</p>
+    <div id="progressTrack" class="progress-track hidden">
+      <div id="progressFill" class="progress-fill"></div>
+    </div>
+  </div>
+
+  <!-- Main Workspace Grid (Hero Dropzone when empty) -->
+  <main id="grid" class="grid">
+    <div class="hint">
+      <div class="hero-icon">📄</div>
+      <h2>PDF ya Images add karein</h2>
+      <p class="subhint">Merge, Split, Pure-Vector 4-in-1 A4, Edit Text, Crop, Compress, Password &amp; OCR — 100% aapke device me.</p>
+      <div class="hero-actions">
+        <label for="file" class="btn pri hero-btn">＋ Add PDF / Images</label>
+      </div>
+    </div>
+  </main>
+
+  <!-- Native Mobile Sticky Bottom Dock (Only visible on mobile screens <= 768px) -->
+  <footer class="mobile-dock" aria-label="Primary mobile actions">
+    <label for="file" class="dock-btn dock-add">
+      <span class="dock-ico">＋</span>
+      <span>Add</span>
+    </label>
+    <button type="button" id="dockToolsBtn" class="dock-btn">
+      <span class="dock-ico">⚙</span>
+      <span>Tools</span>
+      <span id="dockToolsDot" class="active-dot hidden"></span>
+    </button>
+    <button type="button" id="dockExportBtn" class="dock-btn dock-export">
+      <span class="dock-ico">⬇</span>
+      <span>Export PDF</span>
+    </button>
+    <button type="button" id="dockShareBtn" class="dock-btn" title="Share PDF">
+      <span class="dock-ico">📤</span>
+      <span>Share</span>
+    </button>
+    <button type="button" id="dockPrintBtn" class="dock-btn" title="Print PDF">
+      <span class="dock-ico">🖨</span>
+      <span>Print</span>
+    </button>
+  </footer>
+
+  <!-- Slide-Up Bottom Sheet (Mobile) / Clean Side Drawer (Desktop) for Split, Compress, Security, ZIP, Layout, Metadata -->
+  <div id="toolsModal" class="sheet-backdrop hidden" role="dialog" aria-modal="true" aria-label="Tools and Export Settings">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <b>⚙ Tools &amp; Export Settings</b>
+          <div class="sheet-sub" id="sheetStats">Everything runs locally · 0.0 MB RAM</div>
+        </div>
+        <button type="button" id="closeToolsBtn" class="btn">Done</button>
+      </div>
+
+      <div class="sheet-body">
+        <!-- Section 1: Split & Range -->
+        <section class="tool-card">
+          <div class="tool-card-title">✂ Split / Extract by Range</div>
+          <div class="field-row">
+            <input id="ranges" type="text" placeholder="Pages e.g. 1-3, 5, 8-10" />
+            <button id="applyRange" type="button">Select</button>
+          </div>
+          <div class="btn-grid-2">
+            <button id="extract" type="button" class="btn">Extract → PDF</button>
+            <button id="split" type="button" class="btn">Split Ranges</button>
+          </div>
+        </section>
+
+        <!-- Section 2: Compress, Watermark, Page Numbers, Flatten -->
+        <section class="tool-card">
+          <div class="tool-card-title">🗜 Compress, Watermark &amp; Flatten</div>
+          <label class="chk-row">
+            <input id="compressToggle" type="checkbox" />
+            <span>Compress PDF (smaller file size)</span>
+          </label>
+          <div class="field-row">
+            <select id="compressPreset">
+              <option value="low">High Compression (100 DPI)</option>
+              <option value="balanced" selected>Balanced (130 DPI)</option>
+              <option value="high">Light Compression (170 DPI)</option>
+            </select>
+            <button id="estimateSizeBtn" type="button">📊 Estimate</button>
+          </div>
+          <span id="sizeEstLabel" class="est-pill"></span>
+          <input id="watermarkText" type="text" placeholder="Watermark text (e.g. CONFIDENTIAL)" />
+          <div class="chk-pair">
+            <label class="chk-row">
+              <input id="pageNumToggle" type="checkbox" />
+              <span>Page Numbers</span>
+            </label>
+            <label class="chk-row" title="Bake form fields permanently">
+              <input id="flattenToggle" type="checkbox" />
+              <span>Flatten Forms</span>
+            </label>
+          </div>
+        </section>
+
+        <!-- Section 3: Password Protect / Unlock -->
+        <section class="tool-card">
+          <div class="tool-card-title">🔒 Password Protect / Unlock</div>
+          <div class="field-col">
+            <input id="userPassword" type="password" placeholder="Open Password (optional)" autocomplete="new-password" />
+            <input id="ownerPassword" type="password" placeholder="Owner Password (optional)" autocomplete="new-password" />
+          </div>
+          <div class="chk-pair">
+            <label class="chk-row">
+              <input id="allowPrint" type="checkbox" checked />
+              <span>Allow Print</span>
+            </label>
+            <label class="chk-row">
+              <input id="allowCopy" type="checkbox" checked />
+              <span>Allow Copy</span>
+            </label>
+          </div>
+          <p class="mini-note">Locked PDF unlock karne ke liye bas upload karein aur yahan khali chhod kar Export kar dein.</p>
+        </section>
+
+        <!-- Section 4: PDF to Images ZIP -->
+        <section class="tool-card">
+          <div class="tool-card-title">🖼 PDF → Images (.zip)</div>
+          <div class="field-row">
+            <select id="dpi">
+              <option value="72">72 DPI (Fast)</option>
+              <option value="150" selected>150 DPI (Standard)</option>
+              <option value="250">250 DPI (Sharp)</option>
+            </select>
+            <select id="fmt">
+              <option value="png">PNG (Lossless)</option>
+              <option value="jpg">JPG (Smaller)</option>
+            </select>
+          </div>
+          <button id="exportImg" type="button" class="btn pri full-w">⬇ Export Images (.zip)</button>
+        </section>
+
+        <!-- Section 5: Image to PDF Layout -->
+        <section class="tool-card">
+          <div class="tool-card-title">📐 Image → PDF Layout</div>
+          <div class="field-row">
+            <select id="size" title="Page Size">
+              <option value="fit">Fit to Image</option>
+              <option value="a4" selected>A4</option>
+              <option value="letter">Letter</option>
+            </select>
+            <select id="orient" title="Orientation">
+              <option value="auto" selected>Auto</option>
+              <option value="p">Portrait</option>
+              <option value="l">Landscape</option>
+            </select>
+            <label class="mini-inline">Margin
+              <input id="margin" type="number" value="0" min="0" max="50" style="width:3.8em" />mm
+            </label>
+          </div>
+        </section>
+
+        <!-- Section 6: Metadata -->
+        <section class="tool-card">
+          <div class="tool-card-title">🏷 PDF Metadata</div>
+          <div class="field-col">
+            <input id="metaTitle" type="text" placeholder="PDF Title" />
+            <input id="metaAuthor" type="text" placeholder="Author Name" />
+            <input id="metaSubject" type="text" placeholder="Subject / Notes" />
+          </div>
+          <label class="chk-row">
+            <input id="stripMeta" type="checkbox" />
+            <span>Strip Producer/Creator info</span>
+          </label>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pro Interactive Object-Based Vector Editor Modal -->
+  <div id="editorModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="editor-bar">
+        <div class="tool-grp">
+          <button class="tool-btn active" data-tool="select" title="Click any item to move, resize, edit or delete">👆 Select</button>
+          <button class="tool-btn" data-tool="smartText" title="Click existing PDF text to edit it directly">✨ Edit Text</button>
+          <button class="tool-btn" data-tool="text" title="Add new crisp Vector Text">T Text</button>
+          <button class="tool-btn" data-tool="whiteout" title="Cover area with patch box">▭ Whiteout</button>
+          <button class="tool-btn" data-tool="eyedropper" title="Pick exact page background color">💧 Pick</button>
+          <button class="tool-btn" data-tool="highlight" title="Translucent Highlighter">🖍 Highlight</button>
+          <button class="tool-btn" data-tool="rect" title="Draw Box / Border">▢ Box</button>
+          <button class="tool-btn" data-tool="draw" title="Vector Freehand Draw / Sign">✏ Draw</button>
+          <button class="tool-btn" data-tool="pdfEmbed" title="Attach another PDF page directly as Pure Vector (zero blur)">📄 +PDF</button>
+          <button class="tool-btn" data-tool="stamp" title="Insert Image / Logo / Seal">🖼 Stamp</button>
+          <button class="tool-btn" data-tool="crop" title="Drag to Crop Page">✂ Crop</button>
+          <input id="stampFile" type="file" accept="image/*" hidden />
+          <input id="embedPdfFile" type="file" accept=".pdf,application/pdf" multiple hidden />
+        </div>
+        <div class="tool-grp">
+          <label class="mini">Ink <input id="inkColor" type="color" value="#111827" /></label>
+          <label class="mini">Patch <input id="patchColor" type="color" value="#ffffff" /></label>
+          <label class="mini">Size <input id="toolSize" type="range" min="2" max="20" value="6" /></label>
+          <input id="textInput" type="text" placeholder="Text likhein / edit karein" />
+        </div>
+        <div class="tool-grp">
+          <button id="zoomOutBtn" title="Zoom Out">−</button>
+          <span id="zoomLabel" class="muted-pill">100%</span>
+          <button id="zoomInBtn" title="Zoom In">＋</button>
+          <button id="zoomFitBtn" title="Fit page to screen width">Fit</button>
+          <button id="gridToggleBtn" class="tool-btn active" title="Show/Hide non-printing layout grid">⊞ Grid</button>
+          <select id="gridDensity" class="mini-sel" title="Grid spacing">
+            <option value="20" selected>5%</option>
+            <option value="10">10%</option>
+            <option value="40">Fine</option>
+            <option value="a4cm">A4 1cm</option>
+          </select>
+          <button id="snapToggleBtn" class="tool-btn active" title="Snap objects to grid">🧲 Snap</button>
+          <button id="ratioToggleBtn" class="tool-btn active" title="Free Stretch or Lock Ratio">🔓 Free Fit</button>
+          <select id="fitSlotSel" class="mini-sel hidden" title="1-click fit into A4 slot">
+            <option value="">⊞ Fit Slot</option>
+            <option value="q1">↖ 1/4 Top-Left</option>
+            <option value="q2">↗ 1/4 Top-Right</option>
+            <option value="q3">↙ 1/4 Bot-Left</option>
+            <option value="q4">↘ 1/4 Bot-Right</option>
+            <option value="top">⬆ Top Half</option>
+            <option value="bot">⬇ Bot Half</option>
+            <option value="full">⬜ Full A4</option>
+          </select>
+          <button id="deleteObjBtn" class="danger-outline hidden" title="Delete selected object (Del)">🗑 Del</button>
+          <button id="saveSignBtn" title="Save drawn strokes as signature">💾 Save Sign</button>
+          <button id="useSignBtn" title="Place saved signature">✍ Sign</button>
+          <button id="resetCropBtn" class="hidden">Reset Crop</button>
+          <button id="undoBtn">↩ Undo</button>
+          <button id="clearEditsBtn" class="danger-outline">Clear</button>
+          <button id="saveEditorBtn" class="btn success">✔ Save</button>
+          <button id="closeEditorBtn">✕</button>
+        </div>
+      </div>
+      <div class="editor-tip" id="editorTip">Select mode me kisi bhi object ko move/resize karein. Purana PDF text badalne ke liye "✨ Edit Text" dabaein.</div>
+      <div class="stage-wrap" id="stageWrap">
+        <div class="stage" id="editorStage">
+          <canvas id="bgCanvas"></canvas>
+          <canvas id="overlayCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Text to PDF Page Modal -->
+  <div id="textModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box small-modal">
+      <div class="editor-bar">
+        <b>📝 Text / Notes → PDF Page</b>
+        <button id="closeTextModal">✕</button>
+      </div>
+      <div class="text-modal-body">
+        <input id="textPageTitle" type="text" placeholder="Heading / Title (optional)" />
+        <textarea id="textPageBody" rows="10" placeholder="Apna text ya notes yahan paste/likhein..."></textarea>
+        <div class="text-modal-foot">
+          <label class="mini">Font Size <input id="textPageSize" type="number" value="12" min="8" max="28" style="width:4em" /></label>
+          <button id="insertTextPageConfirm" class="btn pri">Add to Workbench</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lazy OCR Modal -->
+  <div id="ocrModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box small-modal">
+      <div class="editor-bar">
+        <b>🔍 On-Demand OCR (Scan / Image → Text)</b>
+        <button id="closeOcrModal">✕</button>
+      </div>
+      <div class="text-modal-body">
+        <div class="tool-grp">
+          <label class="mini">Language
+            <select id="ocrLang">
+              <option value="eng" selected>English (Fast)</option>
+              <option value="hin">Hindi (Devanagari)</option>
+              <option value="eng+hin">English + Hindi</option>
+            </select>
+          </label>
+          <button id="runOcrBtn" class="btn pri">Start OCR</button>
+          <span id="ocrStatus" class="mini-note">Pehli baar ~5–15 MB language model cache hoga.</span>
+        </div>
+        <div id="ocrProgTrack" class="progress-track hidden">
+          <div id="ocrProgFill" class="progress-fill"></div>
+        </div>
+        <textarea id="ocrOutput" rows="11" placeholder="Extracted text yahan aayega..."></textarea>
+        <div class="text-modal-foot">
+          <div class="tool-grp">
+            <button id="copyOcrBtn">📋 Copy</button>
+            <button id="downloadOcrBtn">⬇ .txt</button>
+          </div>
+          <button id="ocrToPageBtn" class="btn success">＋ Add as Text Page</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
